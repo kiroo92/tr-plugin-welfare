@@ -1,0 +1,5 @@
+dist/
+release/
+dev/
+web/node_modules/
+__pycache__/

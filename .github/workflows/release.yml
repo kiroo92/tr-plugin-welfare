@@ -1,0 +1,98 @@
+# release.yml validates Welfare Center builds and publishes one signed release.
+# Main-branch runs exercise the same package build as tags, with branch names
+# removed from the SDK's release-tag input. Tests, type checks, compilation, and
+# package validation finish before a tagged run can prepare release metadata.
+#
+# Tagged runs authenticate the previous catalog, retain its accepted version
+# records, and sign the new archive identities with the repository secret. Both
+# signatures must match the existing public key. The workflow uploads assets to
+# a draft Release and makes it public after every preparation step succeeds, so
+# interrupted uploads remain unavailable through the Latest installation source.
+name: Release plugin
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=1'
+      GOMEMLIMIT: 1GiB
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - name: Test and build every platform package
+        run: |
+          go vet ./...
+          go mod tidy -diff
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
+            # Branch checks precede tag creation, so the SDK receives no release
+            # tag value while building the same candidate package contents.
+            env -u GITHUB_REF_NAME make test pack
+          else
+            make test pack
+          fi
+      - name: Retain verified packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: welfare-packages-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
+      - name: Prepare the signed installation source
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INDEX_SIGNING_KEY: ${{ secrets.INDEX_SIGNING_KEY }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          test -n "$INDEX_SIGNING_KEY"
+          REQUIRED_HOST=$(python3 -c 'import json; print(json.load(open("plugin.json"))["minHostVersion"])')
+          test "$(gh release view "v$REQUIRED_HOST" --repo kiroo92/TokenRouter-plugin-data \
+            --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          PREVIOUS_TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          mkdir -p "$RUNNER_TEMP/welfare-previous"
+          gh release download "$PREVIOUS_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern index.json --pattern index.json.sig --dir "$RUNNER_TEMP/welfare-previous"
+          python3 scripts/prepare_release.py verify \
+            --document "$RUNNER_TEMP/welfare-previous/index.json" \
+            --signature "$RUNNER_TEMP/welfare-previous/index.json.sig" \
+            --public-key index-public-key.txt
+          python3 scripts/prepare_release.py prepare \
+            --version "${RELEASE_TAG#v}" --release-dir release \
+            --previous-index "$RUNNER_TEMP/welfare-previous/index.json"
+          go tool trplugin index sign --in release/index.json
+          python3 scripts/prepare_release.py verify \
+            --document release/index.json --signature release/index.json.sig \
+            --public-key index-public-key.txt
+          python3 scripts/prepare_release.py checksums --release-dir release
+      - name: Publish verified release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" release/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "Welfare Center ${RELEASE_TAG#v}" \
+            --notes-file RELEASE_NOTES.md
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

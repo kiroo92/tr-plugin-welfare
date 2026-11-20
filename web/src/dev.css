@@ -1,0 +1,15 @@
+.welfare-page [role="dialog"] {
+ position: fixed;
+ z-index: 100;
+ top: 50%;
+ left: 50%;
+ transform: translate(-50%, -50%);
+ width: min(720px, calc(100vw - 32px));
+ max-height: calc(100vh - 40px);
+ overflow: auto;
+ box-sizing: border-box;
+ box-shadow: 0 0 0 100vmax rgb(0 0 0 / .4), 0 20px 60px rgb(0 0 0 / .2);
+}
+.welfare-page [role="dialog"] > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+.welfare-home [role="dialog"]:has(.wf-ex-avail) { width: min(440px, calc(100vw - 32px)); }
+.welfare-home [role="dialog"] .wf-dialog-actions { margin-top: 16px; }
