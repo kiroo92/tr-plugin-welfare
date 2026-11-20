@@ -10,7 +10,6 @@ The plugin retains the SQLite storage, DataDir requirement, monetary precision, 
 
 - Check-in eligibility uses wallet spending and excludes subscription allocations.
 - Earned lottery chances use the same wallet-only amount, including the wallet portion of mixed billing.
-- Repeated refreshes and SQLite reopen retain previously granted chances without awarding the same spending twice.
 
 ## Installation
 
@@ -34,7 +33,6 @@ Update through the existing signed source, or upload the archive for your operat
 
 - 签到资格按余额消费计算，排除订阅支付部分。
 - 消费赠送抽奖次数使用同一份余额消费金额，混合扣费计入余额部分。
-- 重复刷新和 SQLite 重开会保留已发次数，同一笔消费不会重复发放。
 
 ## 安装
 
