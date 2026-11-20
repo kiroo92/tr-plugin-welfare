@@ -38,13 +38,20 @@ def prepare(previous_index: Path, destination: Path, version: str) -> None:
     the release checkout. Existing versions retain their complete records, and a
     repeated version is rejected so published archive identities stay immutable.
     Each new artifact is checked against the packer's checksum before it enters
-    the index. Files remain local until signing and public-key verification
-    succeed in subsequent workflow steps.
+    the index. The packaged manifest must match HEAD and tracked source files
+    must remain unchanged. Files remain local until signing and public-key
+    verification succeed in subsequent workflow steps.
     """
     manifest_bytes = (destination / "plugin.json").read_bytes()
     manifest = json.loads(manifest_bytes)
     if manifest["version"] != version:
         raise ValueError("Release version differs from the packaged manifest")
+    # Source archives come from HEAD. Require the same tracked manifest bytes and
+    # an unchanged tracked checkout before attaching a source snapshot to packages.
+    source_manifest = subprocess.check_output(["git", "show", "HEAD:plugin.json"])
+    if source_manifest != manifest_bytes:
+        raise ValueError("Packaged manifest does not match the release source commit")
+    subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], check=True)
     index = json.loads(previous_index.read_bytes())
     selected = [entry for entry in index["plugins"] if entry["id"] == manifest["id"]]
     if len(selected) != 1 or selected[0]["repository"] != REPOSITORY:

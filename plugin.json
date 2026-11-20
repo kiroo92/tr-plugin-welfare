@@ -1,0 +1,611 @@
+{
+  "schemaVersion": 1,
+  "id": "tokenflux.welfare",
+  "version": "0.1.8",
+  "apiVersion": 1,
+  "minHostVersion": "0.7.6",
+  "name": {
+    "en": "Welfare Center",
+    "zh": "福利中心"
+  },
+  "description": {
+    "en": "Consumption rewards, check-in, lottery and balance exchange.",
+    "zh": "消费签到、福利抽奖与余额兑换，所有业务状态使用宿主持久化存储。"
+  },
+  "publisher": {
+    "name": "Welfare Center"
+  },
+  "license": "MIT",
+  "icon": "icon.svg",
+  "permissions": [
+    "usage.read",
+    "wallet.credit",
+    "wallet.read",
+    "user.lookup",
+    "user.email"
+  ],
+  "backend": {
+    "executable": "bin/plugin",
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/wallet",
+        "auth": "user",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "GET",
+        "path": "/status",
+        "auth": "user",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "POST",
+        "path": "/checkin",
+        "auth": "user",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 4096
+      },
+      {
+        "method": "POST",
+        "path": "/draw",
+        "auth": "user",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 4096
+      },
+      {
+        "method": "POST",
+        "path": "/exchange",
+        "auth": "user",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 4096
+      },
+      {
+        "method": "GET",
+        "path": "/records",
+        "auth": "user",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "GET",
+        "path": "/leaderboard",
+        "auth": "user",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "GET",
+        "path": "/admin/overview",
+        "auth": "admin",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "GET",
+        "path": "/admin/users",
+        "auth": "admin",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "GET",
+        "path": "/admin/user",
+        "auth": "admin",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "GET",
+        "path": "/admin/records",
+        "auth": "admin",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 0
+      },
+      {
+        "method": "POST",
+        "path": "/admin/grant",
+        "auth": "admin",
+        "timeoutSeconds": 30,
+        "maxBodyBytes": 4096
+      }
+    ],
+    "tasks": [
+      {
+        "name": "maintenance",
+        "schedule": "@every 5m",
+        "timeoutSeconds": 300
+      }
+    ]
+  },
+  "frontend": {
+    "entry": "frontend/index.js",
+    "styles": [
+      "frontend/index.css"
+    ],
+    "pages": [
+      {
+        "id": "home",
+        "path": "",
+        "audience": "user",
+        "title": {
+          "en": "Welfare Center",
+          "zh": "福利中心"
+        }
+      },
+      {
+        "id": "admin",
+        "path": "",
+        "audience": "admin",
+        "title": {
+          "en": "Welfare Management",
+          "zh": "福利管理"
+        }
+      }
+    ],
+    "menus": [
+      {
+        "page": "home",
+        "label": {
+          "en": "Welfare Center",
+          "zh": "福利中心"
+        },
+        "icon": "frontend/menu.svg",
+        "order": 100
+      },
+      {
+        "page": "admin",
+        "label": {
+          "en": "Welfare",
+          "zh": "福利管理"
+        },
+        "icon": "frontend/menu.svg",
+        "order": 100
+      }
+    ]
+  },
+  "config": {
+    "fields": [
+      {
+        "key": "enabled",
+        "type": "boolean",
+        "label": {
+          "en": "Activity enabled",
+          "zh": "活动总开关"
+        },
+        "required": true,
+        "default": true
+      },
+      {
+        "key": "checkin_enabled",
+        "type": "boolean",
+        "label": {
+          "en": "Check-in enabled",
+          "zh": "开启签到"
+        },
+        "required": true,
+        "default": true
+      },
+      {
+        "key": "draw_enabled",
+        "type": "boolean",
+        "label": {
+          "en": "Lottery enabled",
+          "zh": "开启抽奖"
+        },
+        "required": true,
+        "default": true
+      },
+      {
+        "key": "exchange_enabled",
+        "type": "boolean",
+        "label": {
+          "en": "Exchange enabled",
+          "zh": "开启兑换"
+        },
+        "required": true,
+        "default": true
+      },
+      {
+        "key": "notice",
+        "type": "textarea",
+        "label": {
+          "en": "Activity notice",
+          "zh": "活动公告"
+        },
+        "required": false,
+        "default": "",
+        "maxLength": 1000
+      },
+      {
+        "key": "campaign_id",
+        "type": "string",
+        "label": {
+          "en": "Campaign ID",
+          "zh": "活动标识"
+        },
+        "required": true,
+        "default": "default",
+        "maxLength": 80
+      },
+      {
+        "key": "checkin_threshold",
+        "type": "string",
+        "label": {
+          "en": "Check-in threshold",
+          "zh": "签到消费门槛"
+        },
+        "required": true,
+        "default": "10",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "first_reward",
+        "type": "string",
+        "label": {
+          "en": "First reward",
+          "zh": "活动首签奖励"
+        },
+        "required": true,
+        "default": "3",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "random_min",
+        "type": "string",
+        "label": {
+          "en": "Random reward minimum",
+          "zh": "随机签到最低奖励"
+        },
+        "required": true,
+        "default": "0.10",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "random_max",
+        "type": "string",
+        "label": {
+          "en": "Random reward maximum",
+          "zh": "随机签到最高奖励"
+        },
+        "required": true,
+        "default": "1.00",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "bonus7",
+        "type": "string",
+        "label": {
+          "en": "Day 7 bonus",
+          "zh": "连签7天额外奖励"
+        },
+        "required": true,
+        "default": "2",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "bonus15",
+        "type": "string",
+        "label": {
+          "en": "Day 15 bonus",
+          "zh": "连签15天额外奖励"
+        },
+        "required": true,
+        "default": "5",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "bonus30",
+        "type": "string",
+        "label": {
+          "en": "Day 30 bonus",
+          "zh": "连签30天额外奖励"
+        },
+        "required": true,
+        "default": "10",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "chance_step",
+        "type": "string",
+        "label": {
+          "en": "Spend per chance",
+          "zh": "每次抽奖所需消费"
+        },
+        "required": true,
+        "default": "10",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "exchange_min",
+        "type": "string",
+        "label": {
+          "en": "Minimum exchange",
+          "zh": "最低兑换额"
+        },
+        "required": true,
+        "default": "0.01",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "exchange_max",
+        "type": "string",
+        "label": {
+          "en": "Per-exchange limit",
+          "zh": "单次兑换上限（0不限）"
+        },
+        "required": true,
+        "default": "0",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "exchange_daily_limit",
+        "type": "string",
+        "label": {
+          "en": "Daily exchange limit",
+          "zh": "每日兑换上限（0不限）"
+        },
+        "required": true,
+        "default": "0",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "draw_cap_enabled",
+        "type": "boolean",
+        "label": {
+          "en": "Daily chance cap",
+          "zh": "启用每日获得次数上限"
+        },
+        "required": true,
+        "default": false
+      },
+      {
+        "key": "draw_cap",
+        "type": "integer",
+        "label": {
+          "en": "Daily chance maximum",
+          "zh": "每日最多获得次数"
+        },
+        "required": true,
+        "default": 10,
+        "min": 1,
+        "max": 1000000
+      },
+      {
+        "key": "leaderboard_refresh_minutes",
+        "type": "integer",
+        "label": {
+          "en": "Rank refresh minutes",
+          "zh": "榜单刷新间隔（分钟）"
+        },
+        "required": true,
+        "default": 5,
+        "min": 1,
+        "max": 1440
+      },
+      {
+        "key": "prize1_name",
+        "type": "string",
+        "label": {
+          "en": "Prize 1 name",
+          "zh": "奖项1名称"
+        },
+        "required": true,
+        "default": "特等奖",
+        "maxLength": 40
+      },
+      {
+        "key": "prize1_amount",
+        "type": "string",
+        "label": {
+          "en": "Prize 1 amount",
+          "zh": "奖项1金额"
+        },
+        "required": true,
+        "default": "20",
+        "pattern": "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,8})?$",
+        "maxLength": 16
+      },
+      {
+        "key": "prize1_weight",
+        "type": "integer",
+        "label": {
+          "en": "Prize 1 weight",
+          "zh": "奖项1权重（0停用）"
+        },
+        "required": true,
+        "default": 1,
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "prize2_name",
+        "type": "string",
+        "label": {
+          "en": "Prize 2 name",
+          "zh": "奖项2名称"
+        },
+        "required": true,
+        "default": "一等奖",
+        "maxLength": 40
+      },
+      {
+        "key": "prize2_amount",
+        "type": "string",
+        "label": {
+          "en": "Prize 2 amount",
+          "zh": "奖项2金额"
+        },
+        "required": true,
+        "default": "5",
+        "pattern": "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,8})?$",
+        "maxLength": 16
+      },
+      {
+        "key": "prize2_weight",
+        "type": "integer",
+        "label": {
+          "en": "Prize 2 weight",
+          "zh": "奖项2权重（0停用）"
+        },
+        "required": true,
+        "default": 9,
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "prize3_name",
+        "type": "string",
+        "label": {
+          "en": "Prize 3 name",
+          "zh": "奖项3名称"
+        },
+        "required": true,
+        "default": "二等奖",
+        "maxLength": 40
+      },
+      {
+        "key": "prize3_amount",
+        "type": "string",
+        "label": {
+          "en": "Prize 3 amount",
+          "zh": "奖项3金额"
+        },
+        "required": true,
+        "default": "2",
+        "pattern": "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,8})?$",
+        "maxLength": 16
+      },
+      {
+        "key": "prize3_weight",
+        "type": "integer",
+        "label": {
+          "en": "Prize 3 weight",
+          "zh": "奖项3权重（0停用）"
+        },
+        "required": true,
+        "default": 30,
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "prize4_name",
+        "type": "string",
+        "label": {
+          "en": "Prize 4 name",
+          "zh": "奖项4名称"
+        },
+        "required": true,
+        "default": "三等奖",
+        "maxLength": 40
+      },
+      {
+        "key": "prize4_amount",
+        "type": "string",
+        "label": {
+          "en": "Prize 4 amount",
+          "zh": "奖项4金额"
+        },
+        "required": true,
+        "default": "1",
+        "pattern": "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,8})?$",
+        "maxLength": 16
+      },
+      {
+        "key": "prize4_weight",
+        "type": "integer",
+        "label": {
+          "en": "Prize 4 weight",
+          "zh": "奖项4权重（0停用）"
+        },
+        "required": true,
+        "default": 80,
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "prize5_name",
+        "type": "string",
+        "label": {
+          "en": "Prize 5 name",
+          "zh": "奖项5名称"
+        },
+        "required": true,
+        "default": "幸运奖",
+        "maxLength": 40
+      },
+      {
+        "key": "prize5_amount",
+        "type": "string",
+        "label": {
+          "en": "Prize 5 amount",
+          "zh": "奖项5金额"
+        },
+        "required": true,
+        "default": "0.50",
+        "pattern": "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,8})?$",
+        "maxLength": 16
+      },
+      {
+        "key": "prize5_weight",
+        "type": "integer",
+        "label": {
+          "en": "Prize 5 weight",
+          "zh": "奖项5权重（0停用）"
+        },
+        "required": true,
+        "default": 780,
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "prize6_name",
+        "type": "string",
+        "label": {
+          "en": "Prize 6 name",
+          "zh": "奖项6名称"
+        },
+        "required": true,
+        "default": "谢谢参与",
+        "maxLength": 40
+      },
+      {
+        "key": "prize6_amount",
+        "type": "string",
+        "label": {
+          "en": "Prize 6 amount",
+          "zh": "奖项6金额"
+        },
+        "required": true,
+        "default": "0",
+        "pattern": "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,8})?$",
+        "maxLength": 16
+      },
+      {
+        "key": "prize6_weight",
+        "type": "integer",
+        "label": {
+          "en": "Prize 6 weight",
+          "zh": "奖项6权重（0停用）"
+        },
+        "required": true,
+        "default": 100,
+        "min": 0,
+        "max": 1000000
+      }
+    ]
+  }
+}

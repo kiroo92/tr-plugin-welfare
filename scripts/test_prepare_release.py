@@ -44,12 +44,13 @@ class ReleasePreparationTests(unittest.TestCase):
         Path("assets").mkdir()
         Path("assets/icon.svg").write_text("<svg/>\n")
         Path("index-public-key.txt").write_text("fixture-public-key\n")
-        subprocess.run(["git", "add", "."], check=True, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "test: release fixture"], check=True, capture_output=True)
         self.destination = Path("release")  # prepared release directory
         self.destination.mkdir()
         self.manifest = {"id": "tokenflux.welfare", "version": "0.1.8"}  # packaged plugin identity
+        Path("plugin.json").write_text(json.dumps(self.manifest))
         (self.destination / "plugin.json").write_text(json.dumps(self.manifest))
+        subprocess.run(["git", "add", "README.md", "assets", "index-public-key.txt", "plugin.json"], check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "test: release fixture"], check=True, capture_output=True)
         checksums = []
         for platform in prepare_release.PLATFORMS:
             name = f"tokenflux.welfare-0.1.8-{platform.replace('/', '-')}.tar.gz"
@@ -106,6 +107,17 @@ class ReleasePreparationTests(unittest.TestCase):
         self.previous_path.write_text(json.dumps(previous))
         with self.assertRaisesRegex(ValueError, "cannot be replaced"):
             prepare_release.prepare(self.previous_path, self.destination, "0.1.8")
+
+    def test_packaged_manifest_must_match_the_source_commit(self):
+        """A manifest changed after the source commit cannot describe a release.
+
+        The publisher compares the exact packaged bytes with HEAD before writing
+        catalog metadata, keeping source downloads aligned with installation assets.
+        """
+        (self.destination / "plugin.json").write_text(json.dumps(self.manifest, indent=2))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            prepare_release.prepare(self.previous_path, self.destination, "0.1.8")
+        self.assertFalse((self.destination / "index.json").exists())
 
 
 if __name__ == "__main__":
