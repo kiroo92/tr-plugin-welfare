@@ -10,12 +10,14 @@ export interface Event {
 export interface PendingExchange { sequence: number; amount: string; error?: string }
 export interface Rules {
  enabled: boolean; checkin_enabled: boolean; draw_enabled: boolean; exchange_enabled: boolean;
+ checkin_balance_enabled: boolean; checkin_subscription_enabled: boolean; subscription_threshold: string;
  notice: string; threshold: string; first_reward: string; random_min: string; random_max: string;
  bonus7: string; bonus15: string; bonus30: string; chance_step: string; cap_enabled: boolean;
  cap: number; exchange_min: string; exchange_max: string; exchange_daily_limit: string; prizes: Prize[]
 }
 export interface WelfareStatus {
  last_checkin: string; day: string; timezone: string; balance: string; chances: number; next_sequence: number; spent: string;
+ subscription_spent: string; checkin_qualified: boolean;
  earned_today: number; used_today: number; streak: number; checked_in: boolean; first_eligible: boolean;
  last_reward: Event | null; pending_exchange: PendingExchange | null; exchange_today: string;
  total_welfare: string; month_welfare: string; day_win: string; month_win: string; rules: Rules

@@ -17,10 +17,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// operations.go settles daily wallet consumption and applies check-in, draw,
+// operations.go settles daily API consumption and applies check-in, draw,
 // exchange, and administrator chance operations to welfare accounts. Account day and
 // month counters follow the Beijing calendar, while consumption observations
-// come from the host's wallet-funded charges. Both status refreshes and check-in
+// come from the host's usage aggregates. Both status refreshes and check-in
 // requests use the same precision conversion before evaluating reward rules.
 //
 // Account versions coordinate competing requests. Each accepted operation saves
@@ -78,38 +78,48 @@ func rollAccount(account *Account, now time.Time) error {
 	return nil
 }
 
-// spent reads one user's wallet consumption within the current Beijing day.
+type usageSpend struct {
+	Balance      Amount
+	Subscription Amount
+}
+
+// spent reads one user's API consumption within the current Beijing day.
 // Callers pass a Beijing-local observation time, and the query includes its
 // current second while stopping at midnight. Missing aggregate rows mean zero
 // consumption; a returned row must belong to the requested user. High-precision
 // totals are truncated to whole account units before check-in and draw rules
-// consume them. Mixed requests contribute their wallet portion. A host missing
+// consume them. Mixed requests contribute to their respective thresholds. A host missing
 // the funding field fails before reward settlement. Host errors, invalid decimals,
 // and storage overflow prevent settlement and propagate to the request handler.
-func (p *Plugin) spent(ctx context.Context, userID int64, now time.Time) (Amount, error) {
+func (p *Plugin) spent(ctx context.Context, userID int64, now time.Time) (usageSpend, error) {
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, beijing)
 	// Usage ranges have an exclusive end. Include the observation's current
 	// second while keeping the query inside the same Beijing calendar day.
 	end := min(now.Unix()+1, start.AddDate(0, 0, 1).Unix())
 	result, err := p.env.Host.Usage.Stats(ctx, &pluginpb.GetUsageStatsRequest{UserIds: []int64{userID}, StartUnix: start.Unix(), EndUnix: end})
 	if err != nil {
-		return 0, err
+		return usageSpend{}, err
 	}
 	if len(result.Stats) == 0 {
-		return 0, nil
+		return usageSpend{}, nil
 	}
-	if len(result.Stats) != 1 || result.Stats[0].UserId != userID {
-		return 0, fmt.Errorf("unexpected usage aggregate identity")
+	if len(result.Stats) != 1 || result.Stats[0].GetUserId() != userID {
+		return usageSpend{}, fmt.Errorf("unexpected usage aggregate identity")
 	}
-	cost, err := walletCost(result.Stats[0])
+	row := result.Stats[0]
+	cost, err := walletCost(row)
 	if err != nil {
-		return 0, err
+		return usageSpend{}, err
 	}
-	amount, err := parseConsumption(cost)
+	balance, err := parseConsumption(cost)
 	if err != nil {
-		return 0, fmt.Errorf("invalid wallet consumption amount: %w", err)
+		return usageSpend{}, fmt.Errorf("invalid wallet consumption amount: %w", err)
 	}
-	return amount, nil
+	total, err := parseConsumption(row.GetCost())
+	if err != nil {
+		return usageSpend{}, fmt.Errorf("invalid total consumption amount: %w", err)
+	}
+	return usageSpend{Balance: balance, Subscription: max(0, total-balance)}, nil
 }
 
 // walletCost reads the host's balance_cost field from a usage response.
@@ -202,13 +212,7 @@ func (p *Plugin) commit(ctx context.Context, account *Account, version int64, ev
 	return p.save(ctx, account, version)
 }
 
-func (p *Plugin) syncUsage(ctx context.Context, caller sdk.Caller) (*Account, error) {
-	now := p.now().In(beijing)
-	spent, err := p.spent(ctx, caller.UserID, now)
-	if err != nil {
-		return nil, err
-	}
-	settings := p.settings.Load()
+func (p *Plugin) syncUsage(ctx context.Context, caller sdk.Caller, settings *Settings, now time.Time, spent Amount) (*Account, error) {
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		account, version, err := p.flush(ctx, caller.UserID)
 		if err != nil {
@@ -263,7 +267,7 @@ func (p *Plugin) execute(ctx context.Context, caller sdk.Caller, kind string, in
 	hash := fingerprint(kind, caller.UserID, input)
 	now := p.now().In(beijing)
 	settings := p.settings.Load()
-	var consumed Amount
+	var consumed usageSpend
 	usageRead := false
 	var results []DrawResult
 	var randomBase Amount
@@ -304,6 +308,9 @@ func (p *Plugin) execute(ctx context.Context, caller sdk.Caller, kind string, in
 			if account.LastCheckin == account.Day {
 				return nil, conflict("ALREADY_CHECKED_IN")
 			}
+			if !settings.CheckinBalanceEnabled && !settings.CheckinSubscriptionEnabled {
+				return nil, conflict("ACTIVITY_DISABLED")
+			}
 			if !usageRead {
 				consumed, err = p.spent(ctx, userID, now)
 				if err != nil {
@@ -311,10 +318,10 @@ func (p *Plugin) execute(ctx context.Context, caller sdk.Caller, kind string, in
 				}
 				usageRead = true
 			}
-			if consumed < settings.Threshold {
+			if !settings.allowsCheckin(consumed) {
 				return nil, conflict("CHECKIN_THRESHOLD_NOT_MET")
 			}
-			account.Spent = consumed
+			account.Spent = consumed.Balance
 			if account.LastCheckin == now.AddDate(0, 0, -1).Format("2006-01-02") {
 				account.Streak++
 			} else {

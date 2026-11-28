@@ -11,7 +11,7 @@
 - 当前安装配置在宿主 plugin_installations，福利业务在 SQLite，真实钱包及永久幂等在宿主数据库。必须停服后一致备份完整 DataDir 和宿主数据库；运行中的 WAL 主文件不可单独复制；开发配置不等于正式配置持久化。
 - Windows 使用 `./build.ps1` 完成测试、构建五个平台和 SDK 校验；临时目录与输出同盘，脚本设置并还原 TMP/TEMP。Linux/macOS 使用 `make test pack`。两者必须用 go.mod 登记的 `go tool trplugin`，不能使用带旧版本 @ 的 go run，确保遵循 replace。本机重型检查串行，设置 GOMAXPROCS=2、GOFLAGS=-p=1、GOMEMLIMIT=1GiB。
 - SQLite 业务不再受宿主 KV 5 万键 / 64 MiB 限制；首次迁移仍需创建一个小型防回滚标记。SQLite 容量受磁盘约束，SQLITE_FULL 返回 507/STORAGE_FULL，不自动删除账本。
-- 所有活动自然日固定 UTC+8；消费查宿主 `Usage.Stats.balance_cost`，只统计余额支付的 API 消费。订阅部分排除，混合扣费只计余额部分；宿主缺少资金拆分字段时拒绝消费奖励结算。
+- 所有活动自然日固定 UTC+8。签到按余额消费与订阅消费分别设置开关与门槛，任一启用渠道达标即可签到。宿主 `Usage.Stats.balance_cost` 是余额部分，订阅部分取 `cost` 减去 `balance_cost` 的非负差额。消费赠次只统计余额部分。宿主缺少资金拆分字段时拒绝消费奖励结算。
 - 消费次数在用户请求 /status 时按当天消费补差额发放；页面进入、刷新、回到前台及操作后触发，没有逐笔监听或全用户消费轮询。维护任务仅处理待完成操作和榜单缓存。跨天不追补前一天未结算消费。
 - 用户显示名优先非空 username，空名退回 email；必须声明并由管理员接受 user.email，否则宿主 LookupUsers 会把 Email 清空。管理端完整显示，不写回业务账户；user_found 区分已返回空名与未返回用户，不能把空名当删除。公开榜单刷新时合并四榜前十名（最多 40 个 ID）一次 user.lookup，按 Unicode 长度脱敏，邮箱仅打码 local-part、保留域名；只缓存脱敏值。两项均无才用安装命名空间和用户 ID 的 SHA-256 前 4 字节生成 User-xxxxxxxx。榜单缓存 schema=3，旧 1/2 自动重建，业务账户 schema 不变。账户 chances 是剩余次数，earned_today 是当天消费已发次数。
 - 用户界面不显示奖池权重或中奖概率；配置由管理员调整。

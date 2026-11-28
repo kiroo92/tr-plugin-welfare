@@ -79,8 +79,8 @@ def prepare(previous_index: Path, destination: Path, version: str) -> None:
         "prerelease": False,
         "yanked": False,
         "changelog": (
-            "Exclude subscription spending from check-in thresholds and earned "
-            "lottery chances; mixed requests count only wallet spending. "
+            "Check in when either enabled spending channel reaches its own threshold. "
+            "Balance and subscription channels each have a switch and a threshold. "
             "Requires TokenRouter-plugin-data 0.7.6 or later."
         ),
         "manifest": manifest,

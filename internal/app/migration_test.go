@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,6 +56,32 @@ func (f *fixture) failedInit(message string) {
 		if err := f.plugin.store.db.PingContext(f.t.Context()); err == nil {
 			f.t.Fatal("failed Init left database open")
 		}
+	}
+}
+
+func TestMigrationAcceptsSettingsWithoutCheckinChannels(t *testing.T) {
+	f := newFixture(t, nil)
+	legacy := *f.plugin.settings.Load()
+	legacy.CheckinBalanceEnabled = false
+	legacy.CheckinSubscriptionEnabled = false
+	legacy.SubscriptionThreshold = 0
+	legacy.Hash = ""
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "checkin_subscription") || strings.Contains(string(data), "checkin_balance_enabled") {
+		t.Fatal("new settings fields affect legacy configuration hashes")
+	}
+	legacy.Hash = fmt.Sprintf("%x", sha256.Sum256(data))
+	if _, err := f.plugin.store.Put(t.Context(), "settings", legacy.Hash, legacy, sdk.IfAbsent()); err != nil {
+		t.Fatal(err)
+	}
+	f.legacySnapshot()
+	f.restart()
+	row, err := f.plugin.store.Get(t.Context(), "settings", legacy.Hash)
+	if err != nil || !row.Found {
+		t.Fatalf("legacy configuration snapshot not migrated: %v", err)
 	}
 }
 

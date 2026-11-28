@@ -12,6 +12,10 @@ func TestConfigurationValidationAndRandomCentBoundaries(t *testing.T) {
 	f := newFixture(t, nil)
 	original := f.plugin.settings.Load().Hash
 	for _, change := range []map[string]any{
+		{"checkin_threshold": "0"},
+		{"checkin_subscription_threshold": "0"},
+		{"checkin_subscription_threshold": "-10"},
+		{"checkin_subscription_threshold": "invalid"},
 		{"random_min": "1.01", "random_max": "1.00"},
 		{"random_min": "0.001"},
 		{"chance_step": "0"},
@@ -59,5 +63,20 @@ func TestConfigurationValidationAndRandomCentBoundaries(t *testing.T) {
 		if f.account().LastReward.Base != want {
 			t.Fatal("random cent boundary incorrect")
 		}
+	}
+}
+
+func TestLegacyCheckinConfigKeepsBalanceThreshold(t *testing.T) {
+	f := newFixture(t, map[string]any{"checkin_threshold": "12.00000001"})
+	delete(f.config, "checkin_subscription_threshold")
+	delete(f.config, "checkin_balance_enabled")
+	delete(f.config, "checkin_subscription_enabled")
+	f.restart()
+	settings := f.plugin.settings.Load()
+	if settings.Threshold != Amount(12*scale+1) || settings.SubscriptionThreshold != Amount(10*scale) {
+		t.Fatalf("unexpected upgraded thresholds: balance=%s subscription=%s", settings.Threshold, settings.SubscriptionThreshold)
+	}
+	if !settings.CheckinBalanceEnabled || !settings.CheckinSubscriptionEnabled {
+		t.Fatal("legacy configuration did not receive the default check-in channels")
 	}
 }

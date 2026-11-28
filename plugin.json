@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "tokenflux.welfare",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "apiVersion": 1,
   "minHostVersion": "0.7.6",
   "name": {
@@ -231,11 +231,41 @@
         "maxLength": 80
       },
       {
+        "key": "checkin_balance_enabled",
+        "type": "boolean",
+        "label": {
+          "en": "Balance check-in",
+          "zh": "启用余额消费签到"
+        },
+        "default": true
+      },
+      {
         "key": "checkin_threshold",
         "type": "string",
         "label": {
-          "en": "Check-in threshold",
-          "zh": "签到消费门槛"
+          "en": "Balance spend threshold",
+          "zh": "余额消费签到门槛"
+        },
+        "required": true,
+        "default": "10",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,8})?$",
+        "maxLength": 19
+      },
+      {
+        "key": "checkin_subscription_enabled",
+        "type": "boolean",
+        "label": {
+          "en": "Subscription check-in",
+          "zh": "启用订阅消费签到"
+        },
+        "default": true
+      },
+      {
+        "key": "checkin_subscription_threshold",
+        "type": "string",
+        "label": {
+          "en": "Subscription threshold",
+          "zh": "订阅消费签到门槛"
         },
         "required": true,
         "default": "10",

@@ -34,14 +34,20 @@ func (p *Plugin) status(w http.ResponseWriter, r *http.Request) {
 	if err := p.recoverExchange(r.Context(), caller.UserID); err != nil {
 		p.logError(r.Context(), err)
 	}
-	account, err := p.syncUsage(r.Context(), caller)
+	settings := p.settings.Load()
+	now := p.now().In(beijing)
+	spend, err := p.spent(r.Context(), caller.UserID, now)
 	if err != nil {
 		p.logError(r.Context(), err)
 		writeError(w, err)
 		return
 	}
-	settings := p.settings.Load()
-	now := p.now().In(beijing)
+	account, err := p.syncUsage(r.Context(), caller, settings, now, spend.Balance)
+	if err != nil {
+		p.logError(r.Context(), err)
+		writeError(w, err)
+		return
+	}
 	streak := account.Streak
 	if account.LastCheckin != account.Day && account.LastCheckin != now.AddDate(0, 0, -1).Format("2006-01-02") {
 		streak = 0
@@ -60,12 +66,15 @@ func (p *Plugin) status(w http.ResponseWriter, r *http.Request) {
 	sdk.WriteJSON(w, 200, map[string]any{
 		"day": account.Day, "timezone": "UTC+8", "balance": account.Balance, "chances": account.Chances, "next_sequence": account.Sequence + 1,
 		"spent": account.Spent, "earned_today": account.EarnedToday, "used_today": account.UsedToday, "streak": streak, "checked_in": checked,
+		"subscription_spent": spend.Subscription, "checkin_qualified": settings.allowsCheckin(spend),
 		"first_eligible": !account.FirstCampaigns[settings.Campaign], "last_reward": lastReward, "pending_exchange": account.Exchange,
 		"exchange_today": account.ExchangeToday, "total_welfare": account.TotalWelfare, "month_welfare": account.MonthWelfare,
 		"day_win": account.DayWin, "month_win": account.MonthWin, "last_checkin": account.LastCheckin,
 		"rules": map[string]any{
 			"enabled": settings.Enabled, "checkin_enabled": settings.CheckinEnabled, "draw_enabled": settings.DrawEnabled, "exchange_enabled": settings.ExchangeEnabled,
-			"notice": settings.Notice, "threshold": settings.Threshold, "first_reward": settings.FirstReward, "random_min": settings.RandomMin, "random_max": settings.RandomMax,
+			"checkin_balance_enabled": settings.CheckinBalanceEnabled, "checkin_subscription_enabled": settings.CheckinSubscriptionEnabled,
+			"subscription_threshold": settings.SubscriptionThreshold,
+			"notice":                 settings.Notice, "threshold": settings.Threshold, "first_reward": settings.FirstReward, "random_min": settings.RandomMin, "random_max": settings.RandomMax,
 			"bonus7": settings.Bonus7, "bonus15": settings.Bonus15, "bonus30": settings.Bonus30, "chance_step": settings.Step,
 			"cap_enabled": settings.CapEnabled, "cap": settings.Cap, "exchange_min": settings.ExchangeMin, "exchange_max": settings.ExchangeMax,
 			"exchange_daily_limit": settings.ExchangeDailyLimit, "prizes": prizes,

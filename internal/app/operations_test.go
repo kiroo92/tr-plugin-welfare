@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,24 +12,36 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// TestRewardsUseWalletConsumption supplies subscription and wallet totals that
-// cross reward thresholds differently. Status refreshes and check-in use only
-// wallet spending, and repeated refreshes grant each earned chance once.
-func TestRewardsUseWalletConsumption(t *testing.T) {
+func TestCheckinAcceptsEitherFundingThreshold(t *testing.T) {
 	for _, test := range []struct {
-		name        string // funding scenario name
-		total       string // all funding charges
-		wallet      string // eligible wallet charge
-		chances     int64  // expected earned chances
-		checkinCode int    // expected check-in status
+		name                string
+		total               string
+		wallet              string
+		subscription        string
+		balanceEnabled      bool
+		subscriptionEnabled bool
+		chances             int64
+		checkinCode         int
 	}{
-		{"subscription", "100", "0", 0, http.StatusConflict},
-		{"mixed below threshold", "109.99", "9.99", 0, http.StatusConflict},
-		{"mixed at threshold", "110", "10", 1, http.StatusOK},
-		{"wallet", "30", "30", 3, http.StatusOK},
+		{"subscription only", "25", "0", "25.00", true, true, 0, http.StatusOK},
+		{"wallet only", "12", "12", "0.00", true, true, 1, http.StatusOK},
+		{"mixed below both thresholds", "36.99", "11.99999999", "24.99000001", true, true, 1, http.StatusConflict},
+		{"mixed subscription meets threshold", "36.99", "11.99", "25.00", true, true, 1, http.StatusOK},
+		{"mixed wallet meets threshold", "36.99", "12", "24.99", true, true, 1, http.StatusOK},
+		{"both meet thresholds", "47", "22", "25.00", true, true, 2, http.StatusOK},
+		{"subscription subunit below threshold", "29.999999999", "5", "24.99999999", true, true, 0, http.StatusConflict},
+		{"host total below wallet", "11.99", "12", "0.00", true, true, 1, http.StatusOK},
+		{"ignore disabled wallet", "36.99", "12", "24.99", false, true, 1, http.StatusConflict},
+		{"ignore disabled subscription", "36.99", "11.99", "25.00", true, false, 1, http.StatusConflict},
+		{"subscription enabled alone", "36.99", "11.99", "25.00", false, true, 1, http.StatusOK},
+		{"wallet enabled alone", "36.99", "12", "24.99", true, false, 1, http.StatusOK},
+		{"both disabled", "47", "22", "25.00", false, false, 2, http.StatusConflict},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newFixture(t, nil)
+			f := newFixture(t, map[string]any{
+				"checkin_threshold": "12", "checkin_subscription_threshold": "25",
+				"checkin_balance_enabled": test.balanceEnabled, "checkin_subscription_enabled": test.subscriptionEnabled,
+			})
 			f.hook = func(_ context.Context, method string, request any) (any, error, bool) {
 				if method != "GetUsageStats" {
 					return nil, nil, false
@@ -39,13 +52,27 @@ func TestRewardsUseWalletConsumption(t *testing.T) {
 				}}, nil, true
 			}
 			for range 2 {
-				f.status()
+				status := f.status()
+				if got := string(status["subscription_spent"]); got != strconv.Quote(test.subscription) {
+					t.Fatalf("subscription_spent = %s, want %s", got, test.subscription)
+				}
+				if got := string(status["checkin_qualified"]); got != strconv.FormatBool(test.checkinCode == http.StatusOK) {
+					t.Fatalf("checkin_qualified = %s, want status %d", got, test.checkinCode)
+				}
 				account := f.account()
 				if account.Chances != test.chances || account.EarnedToday != test.chances {
 					t.Fatalf("unexpected wallet reward progress: chances=%d earned=%d", account.Chances, account.EarnedToday)
 				}
 			}
-			f.expectCode(f.request(http.MethodPost, "/checkin", f.input("wallet-only-checkin"), testUser), test.checkinCode)
+			input := f.input("funding-checkin")
+			f.expectCode(f.request(http.MethodPost, "/checkin", input, testUser), test.checkinCode)
+			if test.checkinCode == http.StatusOK {
+				f.expectCode(f.request(http.MethodPost, "/checkin", input, testUser), http.StatusOK)
+				f.expectCode(f.request(http.MethodPost, "/checkin", f.input("duplicate-checkin"), testUser), http.StatusConflict)
+				if f.account().Balance != Amount(3*scale) {
+					t.Fatal("check-in did not grant exactly one first reward")
+				}
+			}
 			before := f.account().Chances
 			f.restart()
 			f.status()
@@ -70,6 +97,8 @@ func TestRewardsRejectMissingWalletSplit(t *testing.T) {
 	}
 	response := f.request(http.MethodGet, "/status", nil, testUser)
 	f.expectCode(response, http.StatusInternalServerError)
+	input := Operation{Sequence: 1, RequestID: "missing-wallet-split", Day: f.plugin.now().In(beijing).Format("2006-01-02")}
+	f.expectCode(f.request(http.MethodPost, "/checkin", input, testUser), http.StatusInternalServerError)
 	account := f.account()
 	if account.Chances != 0 || account.EarnedToday != 0 || account.Balance != 0 {
 		t.Fatal("missing funding split issued rewards")

@@ -17,28 +17,31 @@ type Prize struct {
 }
 
 type Settings struct {
-	Enabled            bool    `json:"enabled"`
-	CheckinEnabled     bool    `json:"checkin_enabled"`
-	DrawEnabled        bool    `json:"draw_enabled"`
-	ExchangeEnabled    bool    `json:"exchange_enabled"`
-	Notice             string  `json:"notice"`
-	Campaign           string  `json:"campaign_id"`
-	Threshold          Amount  `json:"checkin_threshold"`
-	FirstReward        Amount  `json:"first_reward"`
-	RandomMin          Amount  `json:"random_min"`
-	RandomMax          Amount  `json:"random_max"`
-	Bonus7             Amount  `json:"bonus7"`
-	Bonus15            Amount  `json:"bonus15"`
-	Bonus30            Amount  `json:"bonus30"`
-	Step               Amount  `json:"chance_step"`
-	CapEnabled         bool    `json:"draw_cap_enabled"`
-	Cap                int64   `json:"draw_cap"`
-	ExchangeMin        Amount  `json:"exchange_min"`
-	ExchangeMax        Amount  `json:"exchange_max"`
-	ExchangeDailyLimit Amount  `json:"exchange_daily_limit"`
-	RefreshMinutes     int64   `json:"leaderboard_refresh_minutes"`
-	Prizes             []Prize `json:"prizes"`
-	Hash               string  `json:"hash"`
+	Enabled                    bool    `json:"enabled"`
+	CheckinEnabled             bool    `json:"checkin_enabled"`
+	DrawEnabled                bool    `json:"draw_enabled"`
+	ExchangeEnabled            bool    `json:"exchange_enabled"`
+	Notice                     string  `json:"notice"`
+	Campaign                   string  `json:"campaign_id"`
+	Threshold                  Amount  `json:"checkin_threshold"`
+	FirstReward                Amount  `json:"first_reward"`
+	RandomMin                  Amount  `json:"random_min"`
+	RandomMax                  Amount  `json:"random_max"`
+	Bonus7                     Amount  `json:"bonus7"`
+	Bonus15                    Amount  `json:"bonus15"`
+	Bonus30                    Amount  `json:"bonus30"`
+	Step                       Amount  `json:"chance_step"`
+	CapEnabled                 bool    `json:"draw_cap_enabled"`
+	Cap                        int64   `json:"draw_cap"`
+	ExchangeMin                Amount  `json:"exchange_min"`
+	ExchangeMax                Amount  `json:"exchange_max"`
+	ExchangeDailyLimit         Amount  `json:"exchange_daily_limit"`
+	RefreshMinutes             int64   `json:"leaderboard_refresh_minutes"`
+	Prizes                     []Prize `json:"prizes"`
+	Hash                       string  `json:"hash"`
+	CheckinBalanceEnabled      bool    `json:"checkin_balance_enabled,omitempty"`
+	CheckinSubscriptionEnabled bool    `json:"checkin_subscription_enabled,omitempty"`
+	SubscriptionThreshold      Amount  `json:"checkin_subscription_threshold,omitempty"`
 }
 
 func readSettings(config sdk.Config) (*Settings, error) {
@@ -47,8 +50,21 @@ func readSettings(config sdk.Config) (*Settings, error) {
 		DrawEnabled: config.Bool("draw_enabled"), ExchangeEnabled: config.Bool("exchange_enabled"),
 		Notice: config.String("notice"), Campaign: config.String("campaign_id"),
 		CapEnabled: config.Bool("draw_cap_enabled"), Cap: config.Int("draw_cap"),
-		RefreshMinutes: config.Int("leaderboard_refresh_minutes"),
+		RefreshMinutes:             config.Int("leaderboard_refresh_minutes"),
+		CheckinBalanceEnabled:      config.Bool("checkin_balance_enabled"),
+		CheckinSubscriptionEnabled: config.Bool("checkin_subscription_enabled"),
 	}
+	subscriptionThreshold := config.String("checkin_subscription_threshold")
+	if subscriptionThreshold == "" {
+		subscriptionThreshold = "10"
+		settings.CheckinBalanceEnabled = true
+		settings.CheckinSubscriptionEnabled = true
+	}
+	amount, err := parseAmount(subscriptionThreshold)
+	if err != nil || amount < Amount(scale/100) {
+		return nil, fmt.Errorf("checkin_subscription_threshold must be a decimal of at least 0.01 with at most 8 decimal places")
+	}
+	settings.SubscriptionThreshold = amount
 	amounts := map[string]*Amount{
 		"checkin_threshold": &settings.Threshold, "first_reward": &settings.FirstReward,
 		"random_min": &settings.RandomMin, "random_max": &settings.RandomMax,
@@ -115,6 +131,11 @@ func readSettings(config sdk.Config) (*Settings, error) {
 	hash := sha256.Sum256(data)
 	settings.Hash = hex.EncodeToString(hash[:])
 	return settings, nil
+}
+
+func (settings *Settings) allowsCheckin(spend usageSpend) bool {
+	return (settings.CheckinBalanceEnabled && spend.Balance >= settings.Threshold) ||
+		(settings.CheckinSubscriptionEnabled && spend.Subscription >= settings.SubscriptionThreshold)
 }
 
 func (settings *Settings) bonus(day int) Amount {

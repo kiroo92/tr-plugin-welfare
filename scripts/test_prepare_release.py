@@ -40,7 +40,7 @@ class ReleasePreparationTests(unittest.TestCase):
             ["git", "config", "user.email", "release@example.invalid"],
         ]:
             subprocess.run(args, check=True, capture_output=True)
-        Path("README.md").write_text("Release fixture\n")
+        Path("README.md").write_bytes(b"Release fixture\n")
         Path("assets").mkdir()
         Path("assets/icon.svg").write_text("<svg/>\n")
         Path("index-public-key.txt").write_text("fixture-public-key\n")
