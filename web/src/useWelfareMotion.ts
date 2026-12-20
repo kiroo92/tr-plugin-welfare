@@ -34,7 +34,7 @@ export function useWelfareMotion(root: Ref<HTMLElement | null>) {
  function pop(node: HTMLElement | null): void {
   if (node) animate(node, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: .4 }, { transform: 'scale(1)' }], 560)
  }
- function celebrate(anchor: HTMLElement | null, label: string, particles: boolean): void {
+ async function celebrate(anchor: HTMLElement | null, label: string, particles: boolean): Promise<void> {
   if (!anchor || !root.value || reduced.value || disposed) return
   const box = anchor.getBoundingClientRect()
   const float = document.createElement('span')
@@ -45,8 +45,7 @@ export function useWelfareMotion(root: Ref<HTMLElement | null>) {
   float.style.top = box.top - 8 + 'px'
   root.value.append(float)
   animate(float, [{ transform: 'translate(-50%, 0)', opacity: 0 }, { transform: 'translate(-50%, -16px)', opacity: 1, offset: .25 }, { transform: 'translate(-50%, -54px)', opacity: 0 }], 1300, true)
-  if (!particles) return
-  for (let index = 0; index < 18; index++) {
+  for (let index = 0; particles && index < 18; index++) {
    const dot = document.createElement('span')
    dot.className = 'welfare-particle' + (index % 3 === 0 ? ' is-gold' : '')
    dot.setAttribute('aria-hidden', 'true')
@@ -57,12 +56,7 @@ export function useWelfareMotion(root: Ref<HTMLElement | null>) {
    const distance = 40 + Math.random() * 70
    animate(dot, [{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: 'translate(' + Math.cos(angle) * distance + 'px,' + (Math.sin(angle) * distance - 28) + 'px) scale(.4) rotate(150deg)', opacity: 0 }], 700 + Math.random() * 400, true)
   }
- }
- function jump(target: string): void {
-  const node = root.value?.querySelector<HTMLElement>('[data-section="' + target + '"]')
-  if (!node) return
-  node.scrollIntoView({ behavior: reduced.value ? 'auto' : 'smooth', block: 'start' })
-  animate(node, [{ boxShadow: '0 0 0 3px var(--tr-color-brand)' }, { boxShadow: '0 0 0 3px transparent' }], 1200)
+  await wait(1300)
  }
  onBeforeUnmount(() => {
   disposed = true
@@ -70,5 +64,5 @@ export function useWelfareMotion(root: Ref<HTMLElement | null>) {
   for (const finish of waits.values()) finish()
   for (const animation of animations) animation.cancel()
  })
- return { reduced, wait, pop, celebrate, jump }
+ return { reduced, wait, pop, celebrate }
 }

@@ -93,17 +93,16 @@ func (p *Plugin) Init(ctx context.Context, env *sdk.Env) error {
 	}
 	initialized = true
 	p.mux.HandleFunc("GET /status", p.status)
+	p.mux.HandleFunc("GET /calendar", p.calendar)
 	p.mux.HandleFunc("GET /wallet", p.wallet)
 	p.mux.HandleFunc("POST /checkin", p.mutate("checkin"))
-	p.mux.HandleFunc("POST /draw", p.mutate("draw"))
+	p.mux.HandleFunc("POST /claim", p.mutate("claim"))
 	p.mux.HandleFunc("POST /exchange", p.mutate("exchange"))
 	p.mux.HandleFunc("GET /records", p.history)
-	p.mux.HandleFunc("GET /leaderboard", p.leaderboard)
 	p.mux.HandleFunc("GET /admin/overview", p.overview)
 	p.mux.HandleFunc("GET /admin/users", p.users)
 	p.mux.HandleFunc("GET /admin/user", p.adminUser)
 	p.mux.HandleFunc("GET /admin/records", p.adminHistory)
-	p.mux.HandleFunc("POST /admin/grant", p.mutate("grant"))
 	return nil
 }
 
@@ -204,25 +203,6 @@ func userDisplayName(user *pluginpb.User) string {
 		return name
 	}
 	return strings.TrimSpace(user.Email)
-}
-
-func maskName(name string) string {
-	name = strings.TrimSpace(name)
-	if local, domain, email := strings.Cut(name, "@"); email && local != "" && domain != "" {
-		return maskName(local) + "@" + domain
-	}
-	runes := []rune(name)
-	if len(runes) == 0 {
-		return "***"
-	}
-	if len(runes) <= 2 {
-		return string(runes[0]) + "*"
-	}
-	visible := 1
-	if len(runes) >= 8 {
-		visible = 2
-	}
-	return string(runes[:visible]) + strings.Repeat("*", min(len(runes)-2*visible, 6)) + string(runes[len(runes)-visible:])
 }
 
 func (p *Plugin) recoverExchange(ctx context.Context, userID int64) error {

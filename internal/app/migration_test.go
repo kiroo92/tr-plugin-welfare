@@ -61,11 +61,7 @@ func (f *fixture) failedInit(message string) {
 
 func TestMigrationAcceptsSettingsWithoutCheckinChannels(t *testing.T) {
 	f := newFixture(t, nil)
-	legacy := *f.plugin.settings.Load()
-	legacy.CheckinBalanceEnabled = false
-	legacy.CheckinSubscriptionEnabled = false
-	legacy.SubscriptionThreshold = 0
-	legacy.Hash = ""
+	legacy := legacySettings{Enabled: true, Campaign: "default", FirstReward: Amount(3 * scale)}
 	data, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)
@@ -88,8 +84,7 @@ func TestMigrationAcceptsSettingsWithoutCheckinChannels(t *testing.T) {
 func TestLegacyMigrationPreservesHistoryAndPendingCredit(t *testing.T) {
 	f := newFixture(t, nil)
 	for sequence := int64(1); sequence <= 321; sequence++ {
-		input := Operation{Sequence: sequence, RequestID: fmt.Sprintf("legacy-grant-%03d", sequence), UserID: 7, Chances: 1}
-		f.expectCode(f.request("POST", "/admin/grant", input, testAdmin), 200)
+		f.addLegacyGrant(sequence, "legacy-grant")
 	}
 	checkin := f.input("legacy-first-checkin")
 	receipt := f.request("POST", "/checkin", checkin, testUser)
@@ -147,11 +142,11 @@ func TestLegacyMigrationPreservesHistoryAndPendingCredit(t *testing.T) {
 		}
 		return nil, nil, false
 	}
-	grant := Operation{Sequence: f.account().Sequence + 1, RequestID: "database-only-grant", UserID: 7, Chances: 5}
-	f.expectCode(f.request("POST", "/admin/grant", grant, testAdmin), 200)
+	f.clock.Add(86400)
+	f.expectCode(f.request("POST", "/checkin", f.input("database-only-checkin"), testUser), 200)
 	f.hook = nil
 	f.restart()
-	if f.account().Chances != before.Chances+5 {
+	if f.account().Chances != before.Chances || f.account().Balance != Amount(5*scale) {
 		t.Fatal("database-only changes did not survive reopen")
 	}
 }

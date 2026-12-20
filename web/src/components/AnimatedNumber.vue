@@ -2,14 +2,14 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { decimal, money, units } from '../money'
 
-const props = defineProps<{ value: string; amount?: boolean }>()
+const props = defineProps<{ value: string; amount?: boolean; symbol?: string }>()
 const displayed = ref(props.amount ? units(props.value) : BigInt(props.value))
 let frame = 0
 const label = computed(() => {
  if (!props.amount) return displayed.value.toString()
  const precision = Math.max(2, (props.value.split('.')[1] || '').replace(/0+$/, '').length)
  const step = 10n ** BigInt(8 - precision)
- return money(decimal(displayed.value / step * step))
+ return money(decimal(displayed.value / step * step), props.symbol)
 })
 watch(() => props.value, value => {
  cancelAnimationFrame(frame)
@@ -30,4 +30,4 @@ watch(() => props.value, value => {
 onBeforeUnmount(() => cancelAnimationFrame(frame))
 </script>
 
-<template><span :aria-label="amount ? money(value) : value"><span aria-hidden="true">{{ label }}</span></span></template>
+<template><span :aria-label="amount ? money(value, symbol) : value"><span aria-hidden="true">{{ label }}</span></span></template>

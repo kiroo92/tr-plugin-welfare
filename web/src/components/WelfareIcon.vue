@@ -1,6 +1,10 @@
 <script setup lang="ts">
 defineProps<{ name: string }>()
 const paths: Record<string, string[]> = {
+ "lock": ["M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z", "M7 10V7a5 5 0 0 1 10 0v3", "M12 14v3"],
+ "refresh": ["M20 11a8 8 0 1 0-2 6", "M20 5v6h-6"],
+ "chevron-left": ["m15 18-6-6 6-6"],
+ "chevron-right": ["m9 18 6-6-6-6"],
  "wallet": [
   "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1",
   "M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"

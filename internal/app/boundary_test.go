@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -69,69 +68,6 @@ func TestExchangeNamespaceSurvivesRestartAndChangesAfterPurge(t *testing.T) {
 	}
 }
 
-func TestDrawBucketsAtomicBatchesAndArchivedConfiguration(t *testing.T) {
-	f := newFixture(t, nil)
-	grant := Operation{Sequence: 1, RequestID: "draw-boundary-seed", UserID: 7, Chances: 31}
-	f.expectCode(f.request("POST", "/admin/grant", grant, testAdmin), 200)
-	var total int64
-	for _, prize := range f.plugin.settings.Load().Prizes {
-		total += prize.Weight
-	}
-	var lower int64
-	for slot, prize := range f.plugin.settings.Load().Prizes {
-		for _, roll := range []int64{lower, lower + prize.Weight - 1} {
-			f.plugin.random = func(limit int64) (int64, error) {
-				if limit != total {
-					t.Fatalf("random bound %d", limit)
-				}
-				return roll, nil
-			}
-			input := Operation{Sequence: f.account().Sequence + 1, RequestID: fmt.Sprintf("draw-boundary-%d-%d", slot, roll), Count: 1}
-			event, err := f.plugin.execute(context.Background(), testUser, "draw", input)
-			if err != nil || event.Results[0].Slot != slot || event.Amount != prize.Amount {
-				t.Fatalf("bucket %d roll %d: %+v %v", slot, roll, event, err)
-			}
-		}
-		lower += prize.Weight
-	}
-	before := f.account()
-	calls := 0
-	f.plugin.random = func(int64) (int64, error) {
-		calls++
-		if calls == 3 {
-			return 0, fmt.Errorf("entropy unavailable")
-		}
-		return 0, nil
-	}
-	input := Operation{Sequence: before.Sequence + 1, RequestID: "failed-ten-draw", Count: 10}
-	if _, err := f.plugin.execute(context.Background(), testUser, "draw", input); err == nil {
-		t.Fatal("random failure accepted")
-	}
-	if after := f.account(); after.Balance != before.Balance || after.Chances != before.Chances || after.Sequence != before.Sequence {
-		t.Fatal("partial batch was committed")
-	}
-	f.plugin.random = func(int64) (int64, error) { return 0, nil }
-	input.RequestID = "successful-ten-draw"
-	event, err := f.plugin.execute(context.Background(), testUser, "draw", input)
-	if err != nil || len(event.Results) != 10 || event.Amount != Amount(200*scale) {
-		t.Fatalf("ten-draw: %+v %v", event, err)
-	}
-	oldHash := event.ConfigHash
-	f.config["prize1_amount"] = "0.01"
-	f.restart()
-	replay, err := f.plugin.execute(context.Background(), testUser, "draw", input)
-	if err != nil || replay.Amount != event.Amount || replay.ConfigHash != oldHash {
-		t.Fatal("configuration update changed saved reward")
-	}
-	archived, err := f.plugin.store.Get(context.Background(), "settings", oldHash)
-	if err != nil || !archived.Found {
-		t.Fatal("old rule snapshot missing")
-	}
-	input.Sequence = f.account().Sequence + 1
-	input.RequestID = "insufficient-ten-draw"
-	f.expectCode(f.request("POST", "/draw", input, testUser), 409)
-}
-
 func TestExchangeLimitsRejectBeforeReservation(t *testing.T) {
 	f := newFixture(t, map[string]any{"exchange_max": "2", "exchange_daily_limit": "2"})
 	checkin := f.input("limit-checkin-seed")
@@ -160,7 +96,7 @@ func TestExchangeLimitsRejectBeforeReservation(t *testing.T) {
 	}
 }
 
-func TestMaintenanceRecoveryAndRealLeaderboard(t *testing.T) {
+func TestMaintenanceRecoversPendingExchange(t *testing.T) {
 	f := newFixture(t, nil)
 	checkin := f.input("maintenance-checkin")
 	f.expectCode(f.request("POST", "/checkin", checkin, testUser), 200)
@@ -184,31 +120,5 @@ func TestMaintenanceRecoveryAndRealLeaderboard(t *testing.T) {
 	if f.account().Exchange != nil || f.account().TotalExchanged != Amount(scale) {
 		t.Fatal("maintenance did not finish saved exchange")
 	}
-	response := f.request("GET", "/leaderboard?board=welfare&scope=month", nil, testUser)
-	f.expectCode(response, 200)
-	var board struct {
-		Rows []struct {
-			Name   string `json:"name"`
-			Amount Amount `json:"amount"`
-		} `json:"rows"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &board); err != nil {
-		t.Fatal(err)
-	}
-	if len(board.Rows) != 1 || board.Rows[0].Name != maskName("demo-7") || board.Rows[0].Amount != Amount(3*scale) {
-		t.Fatal("leaderboard contains fabricated or wrong totals")
-	}
-	f.clock.Add(32 * 86400)
-	if err := f.plugin.RunTask(context.Background(), "maintenance", time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	response = f.request("GET", "/leaderboard?board=welfare&scope=month", nil, testUser)
-	f.expectCode(response, 200)
-	if err := json.Unmarshal(response.Body.Bytes(), &board); err != nil {
-		t.Fatal(err)
-	}
-	if len(board.Rows) != 0 {
-		t.Fatal("previous month leaked into current month")
-	}
-
+	f.expectCode(f.request("GET", "/leaderboard", nil, testUser), 404)
 }

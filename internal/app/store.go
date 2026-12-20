@@ -21,26 +21,29 @@ type DrawResult struct {
 }
 
 type Event struct {
-	Sequence     int64        `json:"sequence"`
-	RequestID    string       `json:"request_id"`
-	Fingerprint  string       `json:"fingerprint"`
-	UserID       int64        `json:"user_id"`
-	ActorID      int64        `json:"actor_id,omitempty"`
-	Type         string       `json:"type"`
-	Day          string       `json:"day"`
-	At           string       `json:"at"`
-	Amount       Amount       `json:"amount"`
-	Base         Amount       `json:"base,omitempty"`
-	Bonus        Amount       `json:"bonus,omitempty"`
-	First        bool         `json:"first,omitempty"`
-	Chances      int64        `json:"chances"`
-	Results      []DrawResult `json:"results,omitempty"`
-	Note         string       `json:"note,omitempty"`
-	Status       string       `json:"status"`
-	ConfigHash   string       `json:"config_hash"`
-	Spent        Amount       `json:"spent"`
-	BalanceAfter Amount       `json:"balance_after"`
-	ChancesAfter int64        `json:"chances_after"`
+	Sequence      int64        `json:"sequence"`
+	RequestID     string       `json:"request_id"`
+	Fingerprint   string       `json:"fingerprint"`
+	UserID        int64        `json:"user_id"`
+	ActorID       int64        `json:"actor_id,omitempty"`
+	Type          string       `json:"type"`
+	Day           string       `json:"day"`
+	At            string       `json:"at"`
+	Amount        Amount       `json:"amount"`
+	Base          Amount       `json:"base,omitempty"`
+	Bonus         Amount       `json:"bonus,omitempty"`
+	MonthlyDay    int          `json:"monthly_day,omitempty"`
+	UnlockedBonus Amount       `json:"unlocked_bonus,omitempty"`
+	MilestoneDays int          `json:"milestone_days,omitempty"`
+	First         bool         `json:"first,omitempty"`
+	Chances       int64        `json:"chances"`
+	Results       []DrawResult `json:"results,omitempty"`
+	Note          string       `json:"note,omitempty"`
+	Status        string       `json:"status"`
+	ConfigHash    string       `json:"config_hash"`
+	Spent         Amount       `json:"spent"`
+	BalanceAfter  Amount       `json:"balance_after"`
+	ChancesAfter  int64        `json:"chances_after"`
 }
 
 type PendingExchange struct {

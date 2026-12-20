@@ -1,28 +1,18 @@
-Welfare Center 0.1.9 lets you check in once a day when either enabled spending channel reaches its own threshold.
+Daily check-in unlocks after a completed balance top-up in the current month. Each check-in earns a random welfare reward. At 7, 14 and 30 check-ins, select **Claim** to collect each bonus before the month ends in Beijing time. Previously paid bonuses appear as claimed.
 
-- Administrators can enable balance-funded and subscription-funded check-in separately and set each threshold. Both channels default to enabled. The existing balance threshold carries over, and the subscription threshold defaults to $10.
-- The check-in page shows progress for each enabled channel. Mixed API charges count separately toward their respective thresholds, and earned lottery chances count balance-funded spending only.
+## Upgrading from v0.1.9
 
-## Installation
-
-Use `kiroo92/TokenRouter-plugin-data` **v0.7.6 or later**. Refresh the signed source to update, or upload the archive for your host platform. If you are upgrading from a version before SQLite storage, follow the README's backup and migration instructions.
-
-- [Installation and backup instructions](https://github.com/kiroo92/tr-plugin-welfare/releases/download/v0.1.9/README.md)
-- [Required host release](https://github.com/kiroo92/TokenRouter-plugin-data/releases/tag/v0.7.6)
+- The lottery, chance grants and leaderboards are retired. Existing welfare balances, full history and pending exchanges carry over. Earlier check-ins remain visible and a check-in made today still counts as signed. Monthly progress starts with check-ins under the new rules.
+- Use `kiroo92/TokenRouter-plugin-data` v0.7.6 or a compatible later release. Approve `payment.read` to verify completed balance top-ups. See the [installation and backup instructions](https://github.com/kiroo92/tr-plugin-welfare/releases/download/v0.2.1/README.md).
 
 <details>
-<summary>中文翻译</summary>
+<summary>中文说明</summary>
 
-福利中心 0.1.9 支持余额消费与订阅消费签到，当天任一启用渠道达到对应门槛即可签到一次。
+本月成功充值余额后解锁每日签到。每天发随机福利金，月内累计签到 7、14、30 天分别解锁奖励。请在北京时间本月结束前点击「立即领取」，每档限领一次。此前已入账的奖励显示为已领取。
 
-- 管理员可以分别设置两个渠道的开关和门槛。两项默认开启，余额门槛沿用已有设置，订阅门槛默认 $10。
-- 签到页展示各启用渠道的进度。混合扣费按实际资金来源分别累计，抽奖赠次按余额 API 消费计算。
+## 从 v0.1.9 升级
 
-## 安装
-
-请使用 `kiroo92/TokenRouter-plugin-data` **v0.7.6 或更高版本**。刷新签名来源即可更新，也可上传对应平台的安装包。从 SQLite 迁移前的版本升级时，请按 README 完成备份和迁移。
-
-- [安装及备份说明](https://github.com/kiroo92/tr-plugin-welfare/releases/download/v0.1.9/README.md)
-- [所需宿主版本](https://github.com/kiroo92/TokenRouter-plugin-data/releases/tag/v0.7.6)
+- 抽奖、赠次和排行榜停用。原福利余额、完整账本和待完成兑换继续保留。旧签到日期可查，升级当天已签到的用户无需重签，月度进度从新版签到起算。
+- 宿主使用 `kiroo92/TokenRouter-plugin-data` v0.7.6 或更高兼容版本。升级时接受新增的订单查询权限 `payment.read`，用于核实当月余额充值。详见[安装与备份说明](https://github.com/kiroo92/tr-plugin-welfare/releases/download/v0.2.1/README.md)。
 
 </details>

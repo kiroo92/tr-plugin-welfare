@@ -20,6 +20,12 @@ func TestBrowserServer(t *testing.T) {
 		t.Skip("opt-in local browser integration server")
 	}
 	f := newFixture(t, nil)
+	previewMilestones := os.Getenv("WELFARE_BROWSER_MILESTONES") == "1"
+	if previewMilestones {
+		f.clock.Store(time.Date(2026, 12, 1, 12, 0, 0, 0, beijing).Unix())
+		f.config["random_min"], f.config["random_max"] = "0.10", "1.00"
+		f.restart()
+	}
 	previewNames := map[int64]string{1: "", 2: "CyanAI", 3: "", 4: "", 5: "LYT"}
 	previewEmails := map[int64]string{1: "person@example.test", 2: "hidden@example.test", 3: "second@example.test", 4: "third@example.test"}
 	f.hook = func(_ context.Context, method string, request any) (any, error, bool) {
@@ -58,9 +64,15 @@ func TestBrowserServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.consumption.Store(120 * scale)
 	if err := f.host.Server.SetBalance(1, "100"); err != nil {
 		t.Fatal(err)
+	}
+	if previewMilestones {
+		caller := sdk.Caller{UserID: 1, Username: "Developer", Role: "admin"}
+		f.signDays(caller, now, 13)
+		input := Operation{Sequence: 14, RequestID: "preview-claim-7", Month: now.Format(monthLayout), MilestoneDays: 7}
+		f.expectCode(f.request("POST", "/claim", input, caller), 200)
+		f.clock.Store(now.AddDate(0, 0, 18).Unix())
 	}
 	stop := make(chan struct{})
 	var once sync.Once

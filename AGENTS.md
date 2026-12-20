@@ -11,16 +11,16 @@
 - 当前安装配置在宿主 plugin_installations，福利业务在 SQLite，真实钱包及永久幂等在宿主数据库。必须停服后一致备份完整 DataDir 和宿主数据库；运行中的 WAL 主文件不可单独复制；开发配置不等于正式配置持久化。
 - Windows 使用 `./build.ps1` 完成测试、构建五个平台和 SDK 校验；临时目录与输出同盘，脚本设置并还原 TMP/TEMP。Linux/macOS 使用 `make test pack`。两者必须用 go.mod 登记的 `go tool trplugin`，不能使用带旧版本 @ 的 go run，确保遵循 replace。本机重型检查串行，设置 GOMAXPROCS=2、GOFLAGS=-p=1、GOMEMLIMIT=1GiB。
 - SQLite 业务不再受宿主 KV 5 万键 / 64 MiB 限制；首次迁移仍需创建一个小型防回滚标记。SQLite 容量受磁盘约束，SQLITE_FULL 返回 507/STORAGE_FULL，不自动删除账本。
-- 所有活动自然日固定 UTC+8。签到按余额消费与订阅消费分别设置开关与门槛，任一启用渠道达标即可签到。宿主 `Usage.Stats.balance_cost` 是余额部分，订阅部分取 `cost` 减去 `balance_cost` 的非负差额。消费赠次只统计余额部分。宿主缺少资金拆分字段时拒绝消费奖励结算。
-- 消费次数在用户请求 /status 时按当天消费补差额发放；页面进入、刷新、回到前台及操作后触发，没有逐笔监听或全用户消费轮询。维护任务仅处理待完成操作和榜单缓存。跨天不追补前一天未结算消费。
-- 用户显示名优先非空 username，空名退回 email；必须声明并由管理员接受 user.email，否则宿主 LookupUsers 会把 Email 清空。管理端完整显示，不写回业务账户；user_found 区分已返回空名与未返回用户，不能把空名当删除。公开榜单刷新时合并四榜前十名（最多 40 个 ID）一次 user.lookup，按 Unicode 长度脱敏，邮箱仅打码 local-part、保留域名；只缓存脱敏值。两项均无才用安装命名空间和用户 ID 的 SHA-256 前 4 字节生成 User-xxxxxxxx。榜单缓存 schema=3，旧 1/2 自动重建，业务账户 schema 不变。账户 chances 是剩余次数，earned_today 是当天消费已发次数。
-- 用户界面不显示奖池权重或中奖概率；配置由管理员调整。
+- 活动日和自然月固定 UTC+8。签到通过 `payment.read` 查询认证调用者的宿主订单，本月已完成的正金额余额充值解锁每日签到。签到提交时重新检查资格，订单接口失败不影响查询或兑换旧余额。
+- 每日签到只发随机奖励。同月累计 7、14、30 天时在签到回执记录 unlocked_bonus，按达标时配置锁定金额。用户当月通过 POST /claim 手动领取，每档一次，成功领取才记入福利余额。旧版按月自动发过的档位视为已领取。领取回执与签到分开，月历从账本读取，领取不增加签到天数。
+- 旧签到照常显示，当天已签状态继承，新累计进度从 0.2.0 签到开始。保留余额、历史和待完成兑换。
+- 抽奖、消费赠次、管理员赠次及榜单从 0.2.0 停用。维护任务只恢复待写回执和待完成兑换。旧账本记录保留。
+- 用户显示名优先非空 username，空名退回 email。宿主需要管理员授权 user.email 才能返回邮箱。管理端显示完整值，不写回业务账户，user_found 区分已返回空名与未返回用户。
 - 管理员精确查询用户必须用 SDK Users.LookupIDs（user.lookup）；Users.Get 需要独立的 user.read 权限。测试宿主默认不执行权限检查，项目 fixture 显式检查两种用户接口权限，避免误放行。福利账户列表默认每页 20 条并使用 SQLite key 游标翻页。
 - 自建分发仓库为 kiroo92/tr-plugin-welfare；固定来源为 GitHub Releases latest/download/index.json，公钥见 README。安装包使用固定版本 URL；先完整上传草稿再公开，不替换同版本资产。索引签名私钥保存在用户配置目录 TokenRouter/plugin-signing/tr-plugin-welfare.key，并保存到发行仓库 Actions secret INDEX_SIGNING_KEY；私钥不进入项目或发行包。
-- 原型参考 ../welfare-prototype/index.html。抽奖初始权重是暂配，须允许调整。
-- 用户页动效只展示服务端已保存的 Event.results，不在浏览器决定奖品；POST 成功即清除待重试请求，动画阶段仍锁定操作，卸载取消等待与动画。金额与数字缓动均保留 BigInt 精度，减少动态效果时直接展示结果。
+- 签到动效只展示服务端已保存的回执；POST 成功即清除待重试请求，动画阶段仍锁定操作，卸载取消等待与动画。金额与数字缓动均保留 BigInt 精度，减少动态效果时直接展示结果。
 - /wallet 只读取认证调用者的钱包（wallet.read），仅用于打开兑换弹窗时的余额预览，失败不阻止兑换；不依赖开发壳顶部的示意余额。
-- /records 的 filter=all/money/chances/draw 复用同一账本，每请求最多扫描 300 条，next_before 按扫描位置计算，空匹配页也必须继续保留游标；total 是全部记录数。最近抽奖按需继续查更早结果，同一 next_sequence 不重复读取。
+- /records 的 filter=all/money/chances/draw 复用同一账本，每请求最多扫描 300 条，next_before 按扫描位置计算，空匹配页也必须继续保留游标；total 是全部记录数。
 - 前端逻辑回归运行 pnpm --dir web test，使用 Node 原生 TypeScript 测试，无额外测试框架；对齐页面样式在 style.css 的 wf-*，开发弹窗布局仅在 dev.css，不能把 SDK mock 当成实际宿主外观。
 - 样式中的可选 --tr-color-accent 必须回退到公开的 --tr-color-brand，SDK 开发壳未定义 accent；否则含该变量的多层渐变声明会整体失效。宿主 TrInput 有包装层，兑换前缀和快捷按钮须考虑宽度及层级。
 - 修改后运行 Go 单元及竞态测试、前端类型检查与构建、SDK 包校验；记录未实际验证的外部环境。

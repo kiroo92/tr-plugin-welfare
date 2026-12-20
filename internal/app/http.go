@@ -6,8 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
-	"unicode/utf8"
 
 	pluginpb "github.com/TokenFlux/TokenRouter/plugin-sdk/go/pluginpb/v1"
 	"github.com/TokenFlux/TokenRouter/plugin-sdk/go/sdk"
@@ -34,50 +34,51 @@ func (p *Plugin) status(w http.ResponseWriter, r *http.Request) {
 	if err := p.recoverExchange(r.Context(), caller.UserID); err != nil {
 		p.logError(r.Context(), err)
 	}
+	ctx := r.Context()
 	settings := p.settings.Load()
 	now := p.now().In(beijing)
-	spend, err := p.spent(r.Context(), caller.UserID, now)
+	account, _, err := p.flush(ctx, caller.UserID)
 	if err != nil {
-		p.logError(r.Context(), err)
 		writeError(w, err)
 		return
 	}
-	account, err := p.syncUsage(r.Context(), caller, settings, now, spend.Balance)
-	if err != nil {
-		p.logError(r.Context(), err)
+	if err := rollAccount(account, now); err != nil {
 		writeError(w, err)
 		return
 	}
-	streak := account.Streak
-	if account.LastCheckin != account.Day && account.LastCheckin != now.AddDate(0, 0, -1).Format("2006-01-02") {
-		streak = 0
+	calendar, err := p.calendarFor(ctx, account, monthStart(now))
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 	checked := account.LastCheckin == account.Day
+	eligibility := "paused"
 	var lastReward *Event
-	if checked {
+	switch {
+	case checked:
 		lastReward = account.LastReward
-	}
-	prizes := make([]map[string]any, 0, len(settings.Prizes))
-	for slot, prize := range settings.Prizes {
-		if prize.Weight > 0 {
-			prizes = append(prizes, map[string]any{"slot": slot, "name": prize.Name, "amount": prize.Amount})
+		eligibility = "signed"
+	case settings.Enabled && settings.CheckinEnabled:
+		eligible, err := p.rechargedThisMonth(ctx, caller.UserID, now)
+		switch {
+		case err != nil:
+			p.logError(ctx, err)
+			eligibility = "unavailable"
+		case eligible:
+			eligibility = "eligible"
+		default:
+			eligibility = "recharge_required"
 		}
 	}
-	sdk.WriteJSON(w, 200, map[string]any{
-		"day": account.Day, "timezone": "UTC+8", "balance": account.Balance, "chances": account.Chances, "next_sequence": account.Sequence + 1,
-		"spent": account.Spent, "earned_today": account.EarnedToday, "used_today": account.UsedToday, "streak": streak, "checked_in": checked,
-		"subscription_spent": spend.Subscription, "checkin_qualified": settings.allowsCheckin(spend),
-		"first_eligible": !account.FirstCampaigns[settings.Campaign], "last_reward": lastReward, "pending_exchange": account.Exchange,
-		"exchange_today": account.ExchangeToday, "total_welfare": account.TotalWelfare, "month_welfare": account.MonthWelfare,
-		"day_win": account.DayWin, "month_win": account.MonthWin, "last_checkin": account.LastCheckin,
+	sdk.WriteJSON(w, http.StatusOK, map[string]any{
+		"day": account.Day, "timezone": "UTC+8", "balance": account.Balance,
+		"next_sequence": account.Sequence + 1, "eligibility": eligibility, "checked_in": checked,
+		"calendar": calendar, "last_reward": lastReward, "pending_exchange": account.Exchange,
+		"exchange_today": account.ExchangeToday, "total_welfare": account.TotalWelfare,
 		"rules": map[string]any{
-			"enabled": settings.Enabled, "checkin_enabled": settings.CheckinEnabled, "draw_enabled": settings.DrawEnabled, "exchange_enabled": settings.ExchangeEnabled,
-			"checkin_balance_enabled": settings.CheckinBalanceEnabled, "checkin_subscription_enabled": settings.CheckinSubscriptionEnabled,
-			"subscription_threshold": settings.SubscriptionThreshold,
-			"notice":                 settings.Notice, "threshold": settings.Threshold, "first_reward": settings.FirstReward, "random_min": settings.RandomMin, "random_max": settings.RandomMax,
-			"bonus7": settings.Bonus7, "bonus15": settings.Bonus15, "bonus30": settings.Bonus30, "chance_step": settings.Step,
-			"cap_enabled": settings.CapEnabled, "cap": settings.Cap, "exchange_min": settings.ExchangeMin, "exchange_max": settings.ExchangeMax,
-			"exchange_daily_limit": settings.ExchangeDailyLimit, "prizes": prizes,
+			"enabled": settings.Enabled, "checkin_enabled": settings.CheckinEnabled, "exchange_enabled": settings.ExchangeEnabled,
+			"notice": settings.Notice, "random_min": settings.RandomMin, "random_max": settings.RandomMax, "milestones": calendar.milestones(settings),
+			"exchange_min": settings.ExchangeMin, "exchange_max": settings.ExchangeMax, "exchange_daily_limit": settings.ExchangeDailyLimit,
 		},
 	})
 }
@@ -113,31 +114,24 @@ func decodeOperation(w http.ResponseWriter, r *http.Request) (Operation, error) 
 
 func (p *Plugin) mutate(kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		caller, ok := authenticated(w, r, kind == "grant")
+		caller, ok := authenticated(w, r, false)
 		if !ok {
 			return
 		}
 		input, err := decodeOperation(w, r)
 		valid := err == nil
 		switch kind {
-		case "draw":
-			valid = valid && (input.Count == 1 || input.Count == 5 || input.Count == 10)
 		case "exchange":
 			valid = valid && input.Amount > 0
-		case "grant":
-			valid = valid && input.UserID > 0 && input.Chances > 0 && input.Chances <= 1000000 && utf8.RuneCountInString(input.Note) <= 240
 		case "checkin":
 			valid = valid && len(input.Day) == 10
+		case "claim":
+			valid = valid && len(input.Month) == len(monthLayout) && slices.Contains(monthlyMilestones[:], input.MilestoneDays) &&
+				input.Amount == 0 && input.UserID == 0 && input.Day == "" && input.Chances == 0 && input.Count == 0 && input.Note == ""
 		}
 		if !valid {
 			sdk.WriteJSON(w, 400, map[string]string{"code": "INVALID_OPERATION"})
 			return
-		}
-		if kind == "grant" {
-			if _, err := p.lookupUser(r.Context(), input.UserID); err != nil {
-				writeError(w, err)
-				return
-			}
 		}
 		event, err := p.execute(r.Context(), caller, kind, input)
 		if err != nil {
@@ -369,7 +363,7 @@ func (p *Plugin) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	settings := p.settings.Load()
-	sdk.WriteJSON(w, 200, map[string]any{"users": users, "welfare_liability": balance, "pending_exchanges": pending, "settings": settings, "expected_reward": settings.expectation(), "storage": map[string]any{"backend": "SQLite", "page_size": pageSize, "history_retention": "permanent"}})
+	sdk.WriteJSON(w, 200, map[string]any{"users": users, "welfare_liability": balance, "pending_exchanges": pending, "settings": settings, "storage": map[string]any{"backend": "SQLite", "page_size": pageSize, "history_retention": "permanent"}})
 }
 
 func (p *Plugin) scanAccounts(ctx context.Context, recoverPending bool) ([]*Account, error) {

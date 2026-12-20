@@ -13,14 +13,8 @@ import (
 	"google.golang.org/grpc/codes"
 )
 
-func TestConcurrentClaimsAndDrawReplay(t *testing.T) {
-	overrides := map[string]any{}
-	for index := 1; index <= 6; index++ {
-		overrides[fmt.Sprintf("prize%d_weight", index)] = 0
-	}
-	overrides["prize5_weight"] = 1
-	f := newFixture(t, overrides)
-	f.consumption.Store(100 * scale)
+func TestConcurrentCheckinReplay(t *testing.T) {
+	f := newFixture(t, nil)
 	input := f.input("concurrent-checkin")
 	var wait sync.WaitGroup
 	responses := make(chan *httptest.ResponseRecorder, 32)
@@ -36,27 +30,9 @@ func TestConcurrentClaimsAndDrawReplay(t *testing.T) {
 	if f.account().Balance != Amount(3*scale) {
 		t.Fatal("concurrent claims paid more than once")
 	}
-	draw := f.input("concurrent-draw-001")
-	draw.Count = 5
-	responses = make(chan *httptest.ResponseRecorder, 32)
-	for worker := 0; worker < 32; worker++ {
-		wait.Add(1)
-		go func() { defer wait.Done(); responses <- f.request("POST", "/draw", draw, testUser) }()
-	}
-	wait.Wait()
-	close(responses)
-	for response := range responses {
-		f.expectCode(response, 200)
-	}
-	if account := f.account(); account.Balance != Amount(550000000) || account.Chances != 5 {
-		t.Fatalf("duplicate draw changed funds or chances: %+v", account)
-	}
-	conflicting := draw
+	conflicting := input
 	conflicting.RequestID = "different-request"
-	f.expectCode(f.request("POST", "/draw", conflicting, testUser), 409)
-	if f.account().Chances != 5 {
-		t.Fatal("conflicting reuse consumed chances")
-	}
+	f.expectCode(f.request("POST", "/checkin", conflicting, testUser), 409)
 }
 
 func TestHistoryFailureAfterCommitRecovers(t *testing.T) {
@@ -120,9 +96,8 @@ func TestPendingExchangeDoesNotBlockOtherRewards(t *testing.T) {
 	if pending := f.account().Exchange; pending == nil || pending.Amount != Amount(scale) || pending.Error != "WALLET_LIMIT_EXCEEDED" {
 		t.Fatal("pending wallet failure was lost")
 	}
-	draw := f.input("draw-with-pending-wallet")
-	draw.Count = 1
-	f.expectCode(f.request("POST", "/draw", draw, testUser), 200)
+	f.clock.Add(86400)
+	f.expectCode(f.request("POST", "/checkin", f.input("checkin-with-pending-wallet"), testUser), 200)
 	f.host.Server.Fail("WalletCredit", nil)
 	f.status()
 	if f.account().Exchange != nil {
@@ -132,10 +107,10 @@ func TestPendingExchangeDoesNotBlockOtherRewards(t *testing.T) {
 
 func TestFullHistoryAndOldReplayBeyondThreeHundred(t *testing.T) {
 	f := newFixture(t, nil)
-	first := Operation{Sequence: 1, RequestID: "permanent-grant-001", UserID: 7, Chances: 1}
-	for sequence := int64(1); sequence <= 321; sequence++ {
-		input := Operation{Sequence: sequence, RequestID: fmt.Sprintf("permanent-grant-%03d", sequence), UserID: 7, Chances: 1}
-		f.expectCode(f.request("POST", "/admin/grant", input, testAdmin), 200)
+	first := f.input("permanent-checkin-first")
+	f.expectCode(f.request("POST", "/checkin", first, testUser), 200)
+	for sequence := int64(2); sequence <= 321; sequence++ {
+		f.addLegacyGrant(sequence, "permanent-grant")
 	}
 	f.restart()
 	before := int64(0)
@@ -168,8 +143,8 @@ func TestFullHistoryAndOldReplayBeyondThreeHundred(t *testing.T) {
 	if total != 321 {
 		t.Fatalf("history was truncated: %d", total)
 	}
-	f.expectCode(f.request("POST", "/admin/grant", first, testAdmin), 200)
-	if f.account().Chances != 321 {
+	f.expectCode(f.request("POST", "/checkin", first, testUser), 200)
+	if f.account().Chances != 320 || f.account().Balance != Amount(3*scale) {
 		t.Fatal("old replay was applied twice")
 	}
 }
@@ -177,12 +152,10 @@ func TestFullHistoryAndOldReplayBeyondThreeHundred(t *testing.T) {
 func TestSQLiteReservationFailureBeforeCommitKeepsAccountUnchanged(t *testing.T) {
 	f := newFixture(t, nil)
 	for sequence := int64(1); sequence <= pageSize; sequence++ {
-		input := Operation{Sequence: sequence, RequestID: fmt.Sprintf("quota-fill-%03d", sequence), UserID: 7, Chances: 1}
-		f.expectCode(f.request("POST", "/admin/grant", input, testAdmin), 200)
+		f.addLegacyGrant(sequence, "quota-fill")
 	}
 	f.sql("CREATE TRIGGER fail_reservation BEFORE INSERT ON records WHEN NEW.collection='history' BEGIN SELECT RAISE(ABORT,'injected full database'); END")
-	input := Operation{Sequence: pageSize + 1, RequestID: "quota-rejected-grant", UserID: 7, Chances: 5}
-	f.expectCode(f.request("POST", "/admin/grant", input, testAdmin), 500)
+	f.expectCode(f.request("POST", "/checkin", f.input("quota-rejected-checkin"), testUser), 500)
 	if account := f.account(); account.Sequence != pageSize || account.Chances != pageSize || account.Outbox != nil {
 		t.Fatal("quota failure changed the account")
 	}
@@ -191,27 +164,7 @@ func TestSQLiteReservationFailureBeforeCommitKeepsAccountUnchanged(t *testing.T)
 func TestPrivacyAndAuthorization(t *testing.T) {
 	f := newFixture(t, nil)
 	f.expectCode(f.request("GET", "/status", nil, sdk.Caller{}), 401)
-	grant := Operation{Sequence: 1, RequestID: "unauthorized-grant", UserID: 7, Chances: 10}
-	f.expectCode(f.request("POST", "/admin/grant", grant, testUser), 403)
-	response := f.request("GET", "/status", nil, testUser)
-	f.expectCode(response, 200)
-	var status map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := json.Marshal(status["rules"])
-	var rules map[string]any
-	if err := json.Unmarshal(data, &rules); err != nil {
-		t.Fatal(err)
-	}
-	for _, value := range rules["prizes"].([]any) {
-		if _, exists := value.(map[string]any)["weight"]; exists {
-			t.Fatal("public response disclosed prize weights")
-		}
-	}
-	response = f.request("GET", "/leaderboard?board=welfare&scope=month", nil, testUser)
-	f.expectCode(response, 200)
-	if response.Body.String() == "" {
-		t.Fatal("missing leaderboard response")
-	}
+	f.expectCode(f.request("GET", "/calendar?month=2026-11", nil, sdk.Caller{}), 401)
+	f.expectCode(f.request("POST", "/draw", nil, testUser), 404)
+	f.expectCode(f.request("POST", "/admin/grant", nil, testAdmin), 404)
 }

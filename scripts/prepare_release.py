@@ -79,8 +79,8 @@ def prepare(previous_index: Path, destination: Path, version: str) -> None:
         "prerelease": False,
         "yanked": False,
         "changelog": (
-            "Check in when either enabled spending channel reaches its own threshold. "
-            "Balance and subscription channels each have a switch and a threshold. "
+            "Daily check-in after a completed balance recharge this month. "
+            "Earn a random daily reward and claim each bonus at 7, 14 and 30 check-ins before month-end. "
             "Requires TokenRouter-plugin-data 0.7.6 or later."
         ),
         "manifest": manifest,

@@ -108,13 +108,17 @@ func TestFilteredHistoryKeepsCursorAcrossEmptyScan(t *testing.T) {
 	f.expectCode(f.request("GET", "/admin/records?user_id=7&filter=draw&before=26", nil, testAdmin), 200)
 }
 
-func TestStatusPreservesLastCheckinDateForBrokenStreak(t *testing.T) {
+func TestCalendarPreservesCheckinAcrossMissedDays(t *testing.T) {
 	f := newFixture(t, nil)
 	input := f.input("ui-checkin-date")
 	f.expectCode(f.request("POST", "/checkin", input, testUser), 200)
 	f.clock.Add(2 * 86400)
 	status := f.status()
-	if string(status["last_checkin"]) != "\""+input.Day+"\"" || string(status["streak"]) != "0" || string(status["checked_in"]) != "false" {
-		t.Fatalf("missing interrupted streak state: %s", status)
+	var calendar checkinCalendar
+	if err := json.Unmarshal(status["calendar"], &calendar); err != nil {
+		t.Fatal(err)
+	}
+	if len(calendar.Days) != 1 || calendar.Days[0].Day != input.Day || calendar.MonthlyDays != 1 || string(status["checked_in"]) != "false" {
+		t.Fatalf("calendar lost a previous check-in: %s", status)
 	}
 }

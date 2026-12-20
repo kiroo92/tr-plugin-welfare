@@ -115,7 +115,7 @@ func TestDataDirAndBusinessStateSurviveRestartAndStayIsolated(t *testing.T) {
 	if replay.Body.String() != receipt {
 		t.Fatal("restart changed the stored SQLite receipt")
 	}
-	if account := first.account(); account.Balance != Amount(3*scale) || account.Chances != 1 || account.Streak != 1 {
+	if account := first.account(); account.Balance != Amount(3*scale) || account.LastReward.MonthlyDay != 1 {
 		t.Fatalf("restart changed business data: %+v", account)
 	}
 	if account := second.account(); account.Balance != 0 || account.Chances != 0 || account.Streak != 0 {

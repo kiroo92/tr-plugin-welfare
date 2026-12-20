@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	pluginpb "github.com/TokenFlux/TokenRouter/plugin-sdk/go/pluginpb/v1"
@@ -78,16 +77,6 @@ func TestEmailFallbackDistinguishesExistingAccounts(t *testing.T) {
 	}
 	if len(rows) != 4 || rows[7].Name != "person@example.test" || !rows[7].UserFound || rows[8].Name != "花生" || !rows[9].UserFound || rows[10].UserFound {
 		t.Fatalf("empty username must not imply deleted account: %s", response.Body.String())
-	}
-	now := f.plugin.now().In(beijing)
-	oldCache := rankingSnapshot{Schema: 2, Day: now.Format("2006-01-02"), Month: now.Format("2006-01"), UpdatedAt: now.Unix(), Boards: map[string][]rankScore{"welfare:all": {{UserID: 7, Name: "User-oldalias", Amount: Amount(13 * scale)}}}}
-	if _, err := f.plugin.store.Put(t.Context(), "cache", "leaderboards", oldCache); err != nil {
-		t.Fatal(err)
-	}
-	response = f.request("GET", "/leaderboard?board=welfare&scope=all", nil, testUser)
-	f.expectCode(response, 200)
-	if !strings.Contains(response.Body.String(), "p****n@example.test") || strings.Contains(response.Body.String(), "person@example.test") || strings.Contains(response.Body.String(), "other@example.test") || strings.Contains(response.Body.String(), "User-oldalias") {
-		t.Fatalf("public board must prefer username and mask fallback email: %s", response.Body.String())
 	}
 	if f.account().Name != "***" {
 		t.Fatal("full email must not be saved to the business account")

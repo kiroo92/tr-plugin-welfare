@@ -38,6 +38,7 @@ class ReleasePreparationTests(unittest.TestCase):
             ["git", "init", "-b", "main"],
             ["git", "config", "user.name", "Release test"],
             ["git", "config", "user.email", "release@example.invalid"],
+            ["git", "config", "core.autocrlf", "false"],
         ]:
             subprocess.run(args, check=True, capture_output=True)
         Path("README.md").write_bytes(b"Release fixture\n")

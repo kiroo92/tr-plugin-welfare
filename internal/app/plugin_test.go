@@ -18,25 +18,22 @@ import (
 	"github.com/TokenFlux/TokenRouter/plugin-sdk/go/plugintest"
 	"github.com/TokenFlux/TokenRouter/plugin-sdk/go/sdk"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 type fixture struct {
-	t           *testing.T
-	host        *plugintest.Harness
-	plugin      *Plugin
-	consumption atomic.Int64
-	clock       atomic.Int64
-	hook        func(context.Context, string, any) (any, error, bool)
-	config      map[string]any
+	t      *testing.T
+	host   *plugintest.Harness
+	plugin *Plugin
+	clock  atomic.Int64
+	hook   func(context.Context, string, any) (any, error, bool)
+	config map[string]any
 }
 
 var testUser = sdk.Caller{UserID: 7, Username: "demo-user", Role: "user"}
 var testAdmin = sdk.Caller{UserID: 1, Username: "operator", Role: "admin"}
 
 // newFixture starts a SQLite-backed plugin with normalized settings and a test
-// host. Usage responses include separate wallet spending, and cleanup closes
+// host. Order responses include a successful recharge, and cleanup closes
 // the plugin database before the host removes its persistent directory.
 func newFixture(t *testing.T, overrides map[string]any) *fixture {
 	t.Helper()
@@ -48,7 +45,11 @@ func newFixture(t *testing.T, overrides map[string]any) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	values, err := declaration.Config.Normalize(overrides)
+	settings := map[string]any{"random_min": "3", "random_max": "3"}
+	for key, value := range overrides {
+		settings[key] = value
+	}
+	values, err := declaration.Config.Normalize(settings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,6 @@ func newFixture(t *testing.T, overrides map[string]any) *fixture {
 	t.Cleanup(f.shutdown)
 	f.host.Env.Permissions = slices.Clone(declaration.Permissions)
 	f.clock.Store(time.Date(2026, 11, 12, 12, 0, 0, 0, beijing).Unix())
-	f.consumption.Store(10 * scale)
 	f.host.Server.Hook = func(ctx context.Context, method string, request any) (any, error, bool) {
 		if f.hook != nil {
 			if response, err, handled := f.hook(ctx, method, request); handled {
@@ -68,10 +68,17 @@ func newFixture(t *testing.T, overrides map[string]any) *fixture {
 			if !slices.Contains(f.host.Env.Permissions, "wallet.read") {
 				return nil, plugintest.Error(codes.PermissionDenied, "PERMISSION_NOT_GRANTED"), true
 			}
-		case "GetUsageStats":
-			input := request.(*pluginpb.GetUsageStatsRequest)
-			cost := Amount(f.consumption.Load()).String()
-			return &pluginpb.GetUsageStatsResponse{Stats: []*pluginpb.UserUsageStats{usageWithWalletCost(input.UserIds[0], cost, cost)}}, nil, true
+		case "ListUserOrders":
+			if !slices.Contains(f.host.Env.Permissions, "payment.read") {
+				return nil, plugintest.Error(codes.PermissionDenied, "PERMISSION_NOT_GRANTED"), true
+			}
+			input := request.(*pluginpb.ListUserOrdersRequest)
+			if input.UserId <= 0 || input.Status != "COMPLETED" {
+				return nil, plugintest.Error(codes.InvalidArgument, "INVALID_ORDER_QUERY"), true
+			}
+			return &pluginpb.ListUserOrdersResponse{Orders: []*pluginpb.Order{{
+				Type: "balance", Status: "COMPLETED", PaidUnix: f.clock.Load(), Amount: "1",
+			}}, Total: 1}, nil, true
 		case "GetUser":
 			if !slices.Contains(f.host.Env.Permissions, "user.read") {
 				return nil, plugintest.Error(codes.PermissionDenied, "PERMISSION_NOT_GRANTED"), true
@@ -96,22 +103,6 @@ func newFixture(t *testing.T, overrides map[string]any) *fixture {
 	}
 	f.restart()
 	return f
-}
-
-// usageWithWalletCost emulates a patched host response decoded by SDK v0.3.0.
-// Its additional wallet field stays in protobuf unknown storage, matching the
-// transport behavior of the plugin's published SDK dependency. Newer SDK
-// bindings receive the same value through their declared field descriptor.
-func usageWithWalletCost(userID int64, total, wallet string) *pluginpb.UserUsageStats {
-	stats := &pluginpb.UserUsageStats{UserId: userID, Cost: total}
-	if field := stats.ProtoReflect().Descriptor().Fields().ByNumber(walletCostField); field != nil {
-		stats.ProtoReflect().Set(field, protoreflect.ValueOfString(wallet))
-		return stats
-	}
-	raw := protowire.AppendTag(nil, walletCostField, protowire.BytesType)
-	raw = protowire.AppendString(raw, wallet)
-	stats.ProtoReflect().SetUnknown(raw)
-	return stats
 }
 
 func (f *fixture) restart() {
@@ -215,111 +206,39 @@ func TestCheckinSurvivesRestartAndPermanentReplay(t *testing.T) {
 	if response.Body.String() != original {
 		t.Fatal("replay changed the original receipt")
 	}
-	if f.account().Balance != Amount(3*scale) || f.account().Streak != 1 || f.account().Chances != 1 {
+	if f.account().Balance != Amount(3*scale) || f.account().LastReward.MonthlyDay != 1 {
 		t.Fatal("restart changed account state")
 	}
 	f.clock.Add(86400)
 	input = f.input("second-request")
 	f.expectCode(f.request("POST", "/checkin", input, testUser), 200)
-	if balance := f.account().Balance; balance < Amount(310000000) || balance > Amount(4*scale) {
+	if balance := f.account().Balance; balance != Amount(6*scale) {
 		t.Fatalf("later reward out of bounds: %s", balance)
 	}
 }
 
-func TestActualConsumptionAndBeijingDay(t *testing.T) {
-	f := newFixture(t, nil)
-	f.clock.Store(time.Date(2026, 11, 12, 16, 0, 0, 0, time.UTC).Unix())
-	f.consumption.Store(0)
-	var start, end int64
-	f.hook = func(_ context.Context, method string, request any) (any, error, bool) {
-		if method == "GetUsageStats" {
-			input := request.(*pluginpb.GetUsageStatsRequest)
-			start = input.StartUnix
-			end = input.EndUnix
-		}
-		return nil, nil, false
+// addLegacyGrant seeds old history without reopening the removed grant endpoint.
+func (f *fixture) addLegacyGrant(sequence int64, prefix string) {
+	f.t.Helper()
+	ctx := f.t.Context()
+	account, version, err := f.plugin.flush(ctx, testUser.UserID)
+	if err != nil {
+		f.t.Fatal(err)
 	}
-	input := f.input("below-threshold")
-	if input.Day != "2026-11-13" {
-		t.Fatalf("wrong Beijing day: %s", input.Day)
+	if account.Sequence+1 != sequence {
+		f.t.Fatalf("expected next sequence %d, got %d", sequence, account.Sequence+1)
 	}
-	f.expectCode(f.request("POST", "/checkin", input, testUser), 409)
-	if f.account().Balance != 0 || f.account().Chances != 0 {
-		t.Fatal("recharge was counted as consumption")
+	account.Chances++
+	now := f.plugin.now().In(beijing)
+	event := &Event{
+		Sequence: sequence, RequestID: fmt.Sprintf("%s-%03d", prefix, sequence), Type: "grant", Status: "completed",
+		UserID: testUser.UserID, ActorID: testAdmin.UserID, Day: now.Format(dayLayout), At: now.Format(time.RFC3339),
+		Chances: 1, ConfigHash: f.plugin.settings.Load().Hash,
 	}
-	wantStart := time.Date(2026, 11, 13, 0, 0, 0, 0, beijing).Unix()
-	if start != wantStart || end != wantStart+1 {
-		t.Fatalf("usage interval %d..%d", start, end)
+	if err := f.plugin.commit(ctx, account, version, event); err != nil {
+		f.t.Fatal(err)
 	}
-}
-
-func TestConsumptionCapRolloverAndGrants(t *testing.T) {
-	f := newFixture(t, nil)
-	f.consumption.Store(150 * scale)
-	f.status()
-	if f.account().Chances != 15 || f.account().EarnedToday != 15 {
-		t.Fatal("default cap was not disabled")
-	}
-	f.config["draw_cap_enabled"] = true
-	f.restart()
-	f.status()
-	if f.account().Chances != 15 {
-		t.Fatal("enabling cap clawed back earned chances")
-	}
-	grant := Operation{Sequence: f.account().Sequence + 1, RequestID: "admin-grant-001", UserID: 7, Chances: 5, Note: "test"}
-	f.expectCode(f.request("POST", "/admin/grant", grant, testAdmin), 200)
-	f.clock.Add(86400)
-	f.consumption.Store(150 * scale)
-	f.status()
-	if f.account().EarnedToday != 10 || f.account().Chances != 30 {
-		t.Fatalf("cross-day cap and grant retention: %+v", f.account())
-	}
-	f.consumption.Store(0)
-	f.status()
-	if f.account().Chances != 30 || f.account().EarnedToday != 10 {
-		t.Fatal("usage rollback removed previously earned chances")
-	}
-}
-
-func TestMilestonesBreakAndCampaignReplay(t *testing.T) {
-	f := newFixture(t, map[string]any{"random_min": "0.10", "random_max": "0.10"})
-	for day := 1; day <= 31; day++ {
-		if day > 1 {
-			f.clock.Add(86400)
-		}
-		input := f.input(fmt.Sprintf("checkin-day-%03d", day))
-		f.expectCode(f.request("POST", "/checkin", input, testUser), 200)
-		event := f.account().LastReward
-		if event.Bonus != f.plugin.settings.Load().bonus((day-1)%30+1) {
-			t.Fatalf("day %d bonus %s", day, event.Bonus)
-		}
-		if day == 1 && (!event.First || event.Amount != Amount(3*scale)) {
-			t.Fatal("first check-in reward incorrect")
-		}
-	}
-	if f.account().Streak != 31 {
-		t.Fatal("30-day cycle reset cumulative streak")
-	}
-	f.clock.Add(2 * 86400)
-	input := f.input("after-break-checkin")
-	f.expectCode(f.request("POST", "/checkin", input, testUser), 200)
-	if f.account().Streak != 1 || f.account().LastReward.First {
-		t.Fatal("break reset first reward eligibility")
-	}
-	f.config["campaign_id"] = "second-campaign"
-	f.restart()
-	f.clock.Add(86400)
-	input = f.input("new-campaign-first")
-	f.expectCode(f.request("POST", "/checkin", input, testUser), 200)
-	if !f.account().LastReward.First {
-		t.Fatal("new campaign did not grant first reward")
-	}
-	f.config["campaign_id"] = "default"
-	f.restart()
-	f.clock.Add(86400)
-	input = f.input("old-campaign-revisit")
-	f.expectCode(f.request("POST", "/checkin", input, testUser), 200)
-	if f.account().LastReward.First {
-		t.Fatal("switching back paid first reward twice")
+	if _, _, err := f.plugin.flush(ctx, account.UserID); err != nil {
+		f.t.Fatal(err)
 	}
 }

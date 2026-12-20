@@ -2,10 +2,10 @@ package app
 
 import "testing"
 
-// TestParseConsumptionTruncatesHostPrecision covers database precision and
+// TestParseHostAmountTruncatesHostPrecision covers database precision and
 // aggregate floating-point tails. Conversion must retain whole 1e-8 units and
 // keep values below a reward threshold below that threshold.
-func TestParseConsumptionTruncatesHostPrecision(t *testing.T) {
+func TestParseHostAmountTruncatesHostPrecision(t *testing.T) {
 	tests := []struct {
 		name  string // consumption representation under test
 		input string // host decimal aggregate text
@@ -25,25 +25,25 @@ func TestParseConsumptionTruncatesHostPrecision(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := parseConsumption(test.input)
+			got, err := parseHostAmount(test.input)
 			if err != nil || got != test.want {
-				t.Fatalf("parseConsumption(%q) = %s, %v; want %s", test.input, got, err, test.want)
+				t.Fatalf("parseHostAmount(%q) = %s, %v; want %s", test.input, got, err, test.want)
 			}
 		})
 	}
 }
 
-// TestParseConsumptionRejectsInvalidTotals covers invalid host decimal values,
+// TestParseHostAmountRejectsInvalidTotals covers invalid host decimal values,
 // including negative subunits and malformed discarded digits. Truncation must
 // not turn an invalid or overflowing total into an accepted consumption amount.
-func TestParseConsumptionRejectsInvalidTotals(t *testing.T) {
+func TestParseHostAmountRejectsInvalidTotals(t *testing.T) {
 	for _, input := range []string{
 		"", "-1", "-0.000000001", "-0", "+1", "01", ".1", "1.",
 		"1e2", "NaN", "Inf", " 1", "1 ", "0.123456789x",
 		"0.123456789.1", "92233720368.54775808", "999999999999.1",
 	} {
 		t.Run(input, func(t *testing.T) {
-			if _, err := parseConsumption(input); err == nil {
+			if _, err := parseHostAmount(input); err == nil {
 				t.Fatalf("accepted invalid consumption %q", input)
 			}
 		})

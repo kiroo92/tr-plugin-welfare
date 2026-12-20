@@ -11,11 +11,11 @@ export function decimal(value: bigint): string {
  return (value < 0n ? '-' : '') + (absolute / 100000000n) + '.' + (absolute % 100000000n).toString().padStart(8, '0')
 }
 
-export function money(value: string): string {
+export function money(value: string, symbol = '$'): string {
  const amount = units(value)
  const absolute = amount < 0n ? -amount : amount
  const whole = (absolute / 100000000n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
  let fraction = (absolute % 100000000n).toString().padStart(8, '0').replace(/0+$/, '')
  fraction = fraction.padEnd(2, '0')
- return (amount < 0n ? '-$' : '$') + whole + '.' + fraction
+ return (amount < 0n ? '-' : '') + symbol + whole + '.' + fraction
 }

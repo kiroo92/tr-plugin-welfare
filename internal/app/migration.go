@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -154,21 +153,8 @@ func validateImport(ctx context.Context, tx *sql.Tx) error {
 			}
 			namespace = identity.Namespace
 		case "settings":
-			var snapshot Settings
-			if err := json.Unmarshal(data, &snapshot); err != nil {
+			if err := validateSettingsSnapshot(key, data); err != nil {
 				return err
-			}
-			if snapshot.Hash != key {
-				return fmt.Errorf("legacy settings key mismatch")
-			}
-			snapshot.Hash = ""
-			encoded, err := json.Marshal(snapshot)
-			if err != nil {
-				return err
-			}
-			hash := sha256.Sum256(encoded)
-			if hex.EncodeToString(hash[:]) != key {
-				return fmt.Errorf("legacy settings hash mismatch")
 			}
 			settings[key] = true
 		case "accounts":
@@ -258,6 +244,43 @@ func validateImport(ctx context.Context, tx *sql.Tx) error {
 				return fmt.Errorf("legacy pending exchange identity mismatch")
 			}
 		}
+	}
+	return nil
+}
+
+func validateSettingsSnapshot(key string, data []byte) error {
+	var format struct {
+		MonthlyBonus7 *Amount `json:"monthly_bonus7"`
+	}
+	if err := json.Unmarshal(data, &format); err != nil {
+		return err
+	}
+	var snapshot any
+	var savedHash string
+	if format.MonthlyBonus7 == nil {
+		var legacy legacySettings
+		if err := json.Unmarshal(data, &legacy); err != nil {
+			return err
+		}
+		savedHash, legacy.Hash = legacy.Hash, ""
+		snapshot = legacy
+	} else {
+		var current Settings
+		if err := json.Unmarshal(data, &current); err != nil {
+			return err
+		}
+		savedHash, current.Hash = current.Hash, ""
+		snapshot = current
+	}
+	if savedHash != key {
+		return fmt.Errorf("legacy settings key mismatch")
+	}
+	hash, err := settingsHash(snapshot)
+	if err != nil {
+		return err
+	}
+	if hash != key {
+		return fmt.Errorf("legacy settings hash mismatch")
 	}
 	return nil
 }
